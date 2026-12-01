@@ -87,7 +87,6 @@ foreach ([
     'var' => 'var x = 1',
     'decorator' => '@dec class A {}',
     'with' => 'with (Math) {}',
-    'BigInt' => 'const n = 10n',
     'export *' => 'export * from "./lib/util.ts"',
 ] as $name => $src) {
     $check("未対応: {$name}", outcome($root, $src), 'syntax');

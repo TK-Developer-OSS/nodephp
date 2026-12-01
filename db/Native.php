@@ -7,7 +7,9 @@ declare(strict_types=1);
 
 namespace NodePHP\Db;
 
+use LogicPHP\LogicChain\BigNum;
 use LogicPHP\LogicChain\JsArray;
+use LogicPHP\LogicChain\JsBigInt;
 use LogicPHP\LogicChain\JsClass;
 use LogicPHP\LogicChain\JsObject;
 use LogicPHP\LogicChain\Rt;
@@ -99,12 +101,12 @@ final class Native
                 $y = Rt::arg($a, 2) === Undef::U ? '0' : Rt::toStr(Rt::arg($a, 2));
                 try {
                     return match ($op) {
-                        'norm' => Num::norm($x),
-                        'add' => Num::add($x, $y),
-                        'sub' => Num::sub($x, $y),
-                        'mul' => Num::mul($x, $y),
-                        'div' => Num::div($x, $y, 20),
-                        'cmp' => Num::cmp($x, $y),
+                        'norm' => BigNum::norm($x),
+                        'add' => BigNum::add($x, $y),
+                        'sub' => BigNum::sub($x, $y),
+                        'mul' => BigNum::mul($x, $y),
+                        'div' => BigNum::div($x, $y, 20),
+                        'cmp' => BigNum::cmp($x, $y),
                         default => throw Rt::err('TypeError', 'decimal: unknown operation'),
                     };
                 } catch (\InvalidArgumentException $e) {
@@ -203,6 +205,7 @@ final class Native
             $d->in = $ms;
             return $d;
         };
+        $c->makeBigInt = static fn(string $s) => new JsBigInt($s);
         $dec = Rt::arg($a, 1);
         if ($dec !== Undef::U && $dec !== null) {
             $c->makeDecimal = static fn(string $s) => Rt::construct($dec, [$s]);
@@ -235,11 +238,17 @@ final class Native
         if ($v instanceof JsObject && $v->c === null && $v->in === null && $v->p === []) {
             return true; // 空のオブジェクト {}(Json で [] と区別する)
         }
+        if ($v instanceof JsBigInt) {
+            return true;
+        }
         return $v instanceof JsObject && $v->c instanceof JsClass && ($v->c === Rt::$classes['Date'] || $v->c->name === 'Decimal');
     }
 
     private static function values(mixed $v): mixed
     {
+        if ($v instanceof JsBigInt) {
+            return $v->v;
+        }
         if ($v instanceof JsObject) {
             if ($v->c === null) {
                 return new EmptyObject();
@@ -326,6 +335,8 @@ final class Native
             $params[] = $c->driver === 'pgsql' ? $v : (int)$v;
         } elseif (is_int($v) || is_string($v)) {
             $params[] = $v;
+        } elseif ($v instanceof JsBigInt) {
+            $params[] = strlen($v->v) <= 18 ? (int)$v->v : $v->v;
         } elseif (is_float($v)) {
             $params[] = is_finite($v) ? (floor($v) === $v && abs($v) < 2 ** 53 ? (int)$v : (string)$v) : throw DbError::validation('NaN cannot be bound');
         } elseif ($v instanceof JsObject && $v->c === Rt::$classes['Date']) {

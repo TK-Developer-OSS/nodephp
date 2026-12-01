@@ -131,7 +131,60 @@ final class Builtins
         $g->v['parseFloat'] = $parseFloat;
         $g->v['isNaN'] = self::fn('isNaN', static fn(array $a) => is_nan((float)Rt::toNum(Rt::arg($a, 0))));
         $g->v['isFinite'] = self::fn('isFinite', static fn(array $a) => is_finite((float)Rt::toNum(Rt::arg($a, 0))));
-        $g->v['Number'] = self::fn('Number', static fn(array $a) => $a ? Rt::toNum($a[0]) : 0, [
+        $g->v['BigInt'] = self::fn('BigInt', static function (array $a) {
+            $v = Rt::arg($a, 0);
+            if ($v instanceof JsBigInt) {
+                return $v;
+            }
+            if (is_bool($v)) {
+                return new JsBigInt($v ? '1' : '0');
+            }
+            if (is_int($v)) {
+                return new JsBigInt((string)$v);
+            }
+            if (is_float($v)) {
+                if (!is_finite($v) || floor($v) !== $v) {
+                    throw Rt::err('RangeError', 'The number ' . Rt::numStr($v) . ' cannot be converted to a BigInt because it is not an integer');
+                }
+                return new JsBigInt(sprintf('%.0f', $v));
+            }
+            if (is_string($v)) {
+                $r = BigNum::parseInt($v);
+                if ($r === null) {
+                    throw Rt::err('SyntaxError', "Cannot convert {$v} to a BigInt");
+                }
+                return new JsBigInt($r);
+            }
+            throw Rt::err('TypeError', 'Cannot convert ' . Rt::toStr($v) . ' to a BigInt');
+        }, [
+            'asIntN' => self::fn('asIntN', static function (array $a) {
+                $bits = (int)Rt::toNum(Rt::arg($a, 0));
+                $v = Rt::arg($a, 1);
+                if (!$v instanceof JsBigInt) {
+                    throw Rt::err('TypeError', 'Cannot convert to a BigInt');
+                }
+                $m = BigNum::ipow('2', (string)$bits);
+                $r = BigNum::idiv($v->v, $m)[1];
+                if ($r[0] === '-') {
+                    $r = BigNum::iadd($r, $m);
+                }
+                if ($bits > 0 && BigNum::icmp($r, BigNum::ipow('2', (string)($bits - 1))) >= 0) {
+                    $r = BigNum::isub($r, $m);
+                }
+                return new JsBigInt($bits === 0 ? '0' : $r);
+            }),
+            'asUintN' => self::fn('asUintN', static function (array $a) {
+                $bits = (int)Rt::toNum(Rt::arg($a, 0));
+                $v = Rt::arg($a, 1);
+                if (!$v instanceof JsBigInt) {
+                    throw Rt::err('TypeError', 'Cannot convert to a BigInt');
+                }
+                $m = BigNum::ipow('2', (string)$bits);
+                $r = BigNum::idiv($v->v, $m)[1];
+                return new JsBigInt($r[0] === '-' ? BigNum::iadd($r, $m) : $r);
+            }),
+        ]);
+        $g->v['Number'] = self::fn('Number', static fn(array $a) => $a ? ($a[0] instanceof JsBigInt ? Rt::normNum((float)$a[0]->v) : Rt::toNum($a[0])) : 0, [
             'isInteger' => self::fn('isInteger', static fn(array $a) => $isInt(Rt::arg($a, 0))),
             'isSafeInteger' => self::fn('isSafeInteger', static fn(array $a) => $isInt($v = Rt::arg($a, 0)) && abs($v) <= 9007199254740991),
             'isFinite' => self::fn('isFinite', static fn(array $a) => (is_int($v = Rt::arg($a, 0)) || is_float($v)) && is_finite((float)$v)),
@@ -339,6 +392,7 @@ final class Builtins
             is_int($k) => 'n' . $k,
             is_float($k) => 'n' . Rt::numStr($k),
             is_bool($k) => $k ? 't' : 'f',
+            $k instanceof JsBigInt => 'b' . $k->v,
             $k === null => 'l',
             $k === Undef::U => 'u',
             default => 'o' . spl_object_id($k),
@@ -840,6 +894,9 @@ final class Json
         }
         if (is_float($v)) {
             return is_finite($v) ? Rt::numStr($v) : 'null';
+        }
+        if ($v instanceof JsBigInt) {
+            throw Rt::err('TypeError', 'Do not know how to serialize a BigInt');
         }
         if (is_bool($v)) {
             return $v ? 'true' : 'false';

@@ -190,6 +190,9 @@ final class Rt
         if (is_float($v)) {
             return !($v == 0.0 || is_nan($v));
         }
+        if ($v instanceof JsBigInt) {
+            return $v->v !== '0';
+        }
         return true;
     }
 
@@ -201,6 +204,7 @@ final class Rt
             is_bool($v) => 'boolean',
             $v === Undef::U => 'undefined',
             $v instanceof JsSymbol => 'symbol',
+            $v instanceof JsBigInt => 'bigint',
             $v instanceof JsFunction, $v instanceof NativeFunction, $v instanceof JsClass => 'function',
             default => 'object',
         };
@@ -242,6 +246,9 @@ final class Rt
         }
         if ($v === Undef::U) {
             return NAN;
+        }
+        if ($v instanceof JsBigInt) {
+            throw self::err('TypeError', 'Cannot convert a BigInt value to a number');
         }
         if ($v instanceof JsArray || $v instanceof JsObject) {
             $p = self::toPrimitive($v);
@@ -319,6 +326,9 @@ final class Rt
         if ($v === Undef::U) {
             return 'undefined';
         }
+        if ($v instanceof JsBigInt) {
+            return $v->v;
+        }
         if ($v instanceof JsArray) {
             if (++self::$depth > self::$maxDepth) {
                 self::$depth--;
@@ -379,6 +389,9 @@ final class Rt
         if ($k instanceof JsSymbol) {
             return $k->key;
         }
+        if ($k instanceof JsBigInt) {
+            return strlen($k->v) <= 15 ? (int)$k->v : $k->v;
+        }
         return self::toStr($k);
     }
 
@@ -411,10 +424,10 @@ final class Rt
         if ((is_int($a) || is_float($a)) && (is_int($b) || is_float($b))) {
             return $a + $b;
         }
-        if (is_object($a) && $a !== Undef::U) {
+        if (is_object($a) && $a !== Undef::U && !$a instanceof JsBigInt) {
             $a = self::toPrimitive($a);
         }
-        if (is_object($b) && $b !== Undef::U) {
+        if (is_object($b) && $b !== Undef::U && !$b instanceof JsBigInt) {
             $b = self::toPrimitive($b);
         }
         if (is_string($a) || is_string($b)) {
@@ -424,7 +437,106 @@ final class Rt
             }
             return $s;
         }
+        if ($a instanceof JsBigInt || $b instanceof JsBigInt) {
+            return self::bigop('Add', $a, $b);
+        }
         return self::toNum($a) + self::toNum($b);
+    }
+
+    /** BigInt どうしの演算。片方だけ BigInt なら TypeError(JS と同じ)。 */
+    public static function bigop(string $op, mixed $a, mixed $b): JsBigInt
+    {
+        if (!$a instanceof JsBigInt || !$b instanceof JsBigInt) {
+            if ($op === 'UShr') {
+                throw self::err('TypeError', 'BigInts have no unsigned right shift, use >> instead');
+            }
+            throw self::err('TypeError', 'Cannot mix BigInt and other types, use explicit conversions');
+        }
+        $x = $a->v;
+        $y = $b->v;
+        try {
+            $r = match ($op) {
+                'Add' => BigNum::iadd($x, $y),
+                'Sub' => BigNum::isub($x, $y),
+                'Mul' => BigNum::imul($x, $y),
+                'Div' => BigNum::idiv($x, $y)[0],
+                'Mod' => BigNum::idiv($x, $y)[1],
+                'Pow' => BigNum::ipow($x, $y),
+                'BitAnd', 'BitOr', 'BitXor', 'Shl', 'Shr' => self::bigBit($op, $x, $y),
+                'UShr' => throw self::err('TypeError', 'BigInts have no unsigned right shift, use >> instead'),
+            };
+        } catch (\InvalidArgumentException $e) {
+            throw self::err('RangeError', $e->getMessage() === 'division by zero' ? 'Division by zero' : $e->getMessage());
+        }
+        if (strlen($r) > 1000000) {
+            throw self::err('RangeError', 'Maximum BigInt size exceeded');
+        }
+        return new JsBigInt($r);
+    }
+
+    /** ビット演算は 64 ビットに収まる BigInt だけ。 */
+    private static function bigBit(string $op, string $x, string $y): string
+    {
+        $fits = static fn(string $v) => BigNum::icmp($v, '9223372036854775807') <= 0 && BigNum::icmp($v, '-9223372036854775808') >= 0;
+        if (!$fits($x) || !$fits($y)) {
+            throw new \InvalidArgumentException('bitwise operations on BigInts larger than 64 bits are not supported');
+        }
+        $a = (int)$x;
+        $b = (int)$y;
+        return match ($op) {
+            'BitAnd' => (string)($a & $b),
+            'BitOr' => (string)($a | $b),
+            'BitXor' => (string)($a ^ $b),
+            'Shl' => $b >= 0 ? BigNum::imul($x, BigNum::ipow('2', (string)$b)) : self::bigShr($x, -$b),
+            'Shr' => $b >= 0 ? self::bigShr($x, $b) : BigNum::imul($x, BigNum::ipow('2', (string)-$b)),
+        };
+    }
+
+    /** 算術右シフト(負の数は -∞ 方向へ丸める) */
+    private static function bigShr(string $x, int $n): string
+    {
+        $d = BigNum::ipow('2', (string)$n);
+        [$q, $r] = BigNum::idiv($x, $d);
+        return ($r !== '0' && $x[0] === '-') ? BigNum::isub($q, '1') : $q;
+    }
+
+    /** BigInt と数の大小(NaN は null) */
+    private static function bigCmp(mixed $a, mixed $b): ?int
+    {
+        $conv = static function (mixed $v): string|float|null {
+            if ($v instanceof JsBigInt) {
+                return $v->v;
+            }
+            if (is_string($v)) {
+                return BigNum::parseInt($v);
+            }
+            $n = self::toNum($v);
+            return is_nan((float)$n) ? null : (float)$n;
+        };
+        $x = $conv($a);
+        $y = $conv($b);
+        if ($x === null || $y === null) {
+            return null;
+        }
+        if (is_string($x) && is_string($y)) {
+            return BigNum::icmp($x, $y);
+        }
+        if (is_float($x) && is_float($y)) {
+            return $x <=> $y;
+        }
+        // 片方が数: 無限大はそのまま、それ以外は小数を含めて比べる
+        $f = is_float($x) ? $x : $y;
+        $big = is_string($x) ? $x : $y;
+        if (is_infinite($f)) {
+            $c = $f > 0 ? -1 : 1; // big <=> f
+        } else {
+            $fl = floor($f);
+            $c = BigNum::icmp($big, sprintf('%.0f', $fl));
+            if ($c === 0 && $f != $fl) {
+                $c = -1;
+            }
+        }
+        return is_string($x) ? $c : -$c;
     }
 
     public static function div(int|float $a, int|float $b): int|float
@@ -457,6 +569,9 @@ final class Rt
         if (is_int($a) || is_float($a)) {
             return (is_int($b) || is_float($b)) && $a == $b;
         }
+        if ($a instanceof JsBigInt) {
+            return $b instanceof JsBigInt && $a->v === $b->v;
+        }
         return $a === $b;
     }
 
@@ -482,6 +597,9 @@ final class Rt
         if ($tb === 'object' || $tb === 'function') {
             return self::looseEq($a, self::toPrimitive($b));
         }
+        if ($a instanceof JsBigInt || $b instanceof JsBigInt) {
+            return self::bigCmp($a, $b) === 0;
+        }
         return self::toNum($a) == self::toNum($b);
     }
 
@@ -491,14 +609,18 @@ final class Rt
         if (is_string($a) && is_string($b)) {
             return strcmp($a, $b) < 0;
         }
-        if (is_object($a) && $a !== Undef::U) {
+        if (is_object($a) && $a !== Undef::U && !$a instanceof JsBigInt) {
             $a = self::toPrimitive($a);
         }
-        if (is_object($b) && $b !== Undef::U) {
+        if (is_object($b) && $b !== Undef::U && !$b instanceof JsBigInt) {
             $b = self::toPrimitive($b);
         }
         if (is_string($a) && is_string($b)) {
             return strcmp($a, $b) < 0;
+        }
+        if ($a instanceof JsBigInt || $b instanceof JsBigInt) {
+            $c = self::bigCmp($a, $b);
+            return $c !== null && $c < 0;
         }
         return self::toNum($a) < self::toNum($b);
     }
@@ -508,14 +630,18 @@ final class Rt
         if (is_string($a) && is_string($b)) {
             return strcmp($a, $b) <= 0;
         }
-        if (is_object($a) && $a !== Undef::U) {
+        if (is_object($a) && $a !== Undef::U && !$a instanceof JsBigInt) {
             $a = self::toPrimitive($a);
         }
-        if (is_object($b) && $b !== Undef::U) {
+        if (is_object($b) && $b !== Undef::U && !$b instanceof JsBigInt) {
             $b = self::toPrimitive($b);
         }
         if (is_string($a) && is_string($b)) {
             return strcmp($a, $b) <= 0;
+        }
+        if ($a instanceof JsBigInt || $b instanceof JsBigInt) {
+            $c = self::bigCmp($a, $b);
+            return $c !== null && $c <= 0;
         }
         return self::toNum($a) <= self::toNum($b);
     }
@@ -523,6 +649,9 @@ final class Rt
     /** 複合代入(+= など)用。 */
     public static function binop(string $op, mixed $a, mixed $b): mixed
     {
+        if ($op !== 'Add' && ($a instanceof JsBigInt || $b instanceof JsBigInt)) {
+            return self::bigop($op, $a, $b);
+        }
         return match ($op) {
             'Add' => self::add($a, $b),
             'Sub' => self::toNum($a) - self::toNum($b),
@@ -658,6 +787,26 @@ final class Rt
         }
         if (is_int($o) || is_float($o)) {
             return is_string($k) && isset(NumberMethods::NAMES[$k]) ? self::boundMethod($o, $k) : Undef::U;
+        }
+        if ($o instanceof JsBigInt) {
+            return match ($k) {
+                'toString' => new NativeFunction('toString', static function (array $a) use ($o) {
+                    $r = self::arg($a, 0);
+                    $r = $r === Undef::U ? 10 : (int)self::toNum($r);
+                    if ($r < 2 || $r > 36) {
+                        throw self::err('RangeError', 'toString() radix must be between 2 and 36');
+                    }
+                    return BigNum::toRadix($o->v, $r);
+                }),
+                'toLocaleString' => new NativeFunction('toLocaleString', static function () use ($o) {
+                    $neg = $o->v[0] === '-';
+                    $u = ltrim($o->v, '-');
+                    return ($neg ? '-' : '') . strrev(implode(',', str_split(strrev($u), 3)));
+                }),
+                'valueOf' => new NativeFunction('valueOf', static fn() => $o),
+                'constructor' => self::$global->v['BigInt'] ?? Undef::U,
+                default => Undef::U,
+            };
         }
         if ($o instanceof JsSymbol) {
             return match ($k) {
@@ -1148,6 +1297,9 @@ final class Rt
     /** Node.js の console.log に近い表示(単純な値のみ一致を目指す)。 */
     public static function inspect(mixed $v, int $depth, array $seen): string
     {
+        if ($v instanceof JsBigInt) {
+            return $v->v . 'n';
+        }
         if (is_string($v)) {
             return "'" . str_replace(['\\', "'", "\n"], ['\\\\', "\\'", '\\n'], $v) . "'";
         }

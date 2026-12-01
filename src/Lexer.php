@@ -191,7 +191,7 @@ final class Lexer
         }
     }
 
-    private function number(): int|float
+    private function number(): int|float|\LogicPHP\LogicChain\JsBigInt
     {
         $s = $this->s;
         if (!preg_match('/\G(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d+)?)/', $s, $m, 0, $this->p)) {
@@ -200,7 +200,13 @@ final class Lexer
         $this->p += strlen($m[0]);
         $nx = $s[$this->p] ?? '';
         if ($nx === 'n') {
-            $this->err('BigInt is not supported');
+            // BigInt のリテラル(123n・0xffn)。小数・指数は不可
+            $t = str_replace('_', '', $m[0]);
+            if (preg_match('/[.eE]/', $t) && !preg_match('/^0[xX]/', $t)) {
+                $this->err('invalid BigInt literal');
+            }
+            $this->p++;
+            return new \LogicPHP\LogicChain\JsBigInt(\LogicPHP\LogicChain\BigNum::parseInt($t));
         }
         if (($nx >= 'a' && $nx <= 'z') || ($nx >= 'A' && $nx <= 'Z') || $nx === '_' || $nx === '$') {
             $this->err('invalid number');
