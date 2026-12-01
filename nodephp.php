@@ -21,6 +21,9 @@ require_once __DIR__ . '/db/Schema.php';
 require_once __DIR__ . '/db/Client.php';
 require_once __DIR__ . '/db/Push.php';
 require_once __DIR__ . '/db/Native.php';
+require_once __DIR__ . '/web/Html.php';
+require_once __DIR__ . '/web/Fetch.php';
+require_once __DIR__ . '/web/Stream.php';
 
 /**
  * nodephp: TypeScript を PHP の中で配列(ロジックチェーン)に変換し、LogicChain で実行する。
@@ -31,6 +34,7 @@ require_once __DIR__ . '/db/Native.php';
 final class Engine
 {
     private string $root;
+    private Web\Fetch $fetch;
 
     /** @param string $root import を許すディレクトリ。この外のファイルは読めない。 */
     public function __construct(string $root)
@@ -53,6 +57,21 @@ final class Engine
             'nodephp:db/native' => [static fn() => Db\Native::exports(), __DIR__ . '/lib/'],
         ];
         Db\Native::reset();
+        // HTML の部品(nodephp:html)と fetch。fetch は allowFetch() で許可した相手だけ呼べる(既定は何も呼べない)
+        Rt::$modules['nodephp:html'] = Web\Html::exports();
+        $this->fetch = new Web\Fetch();
+        Rt::$io = [$this->fetch];
+        Rt::$global->v['fetch'] = $this->fetch->global();
+    }
+
+    /**
+     * fetch で呼んでよい相手を許可する。
+     * @param list<string> $origins 'https://api.example.com' のような origin の並び。'*' はどこでも(内部のアドレスを除く)。
+     * @param array{timeout?:int,maxBytes?:int,maxConcurrent?:int,maxRequests?:int} $options 時間はミリ秒(既定 10000)
+     */
+    public function allowFetch(array $origins, array $options = []): void
+    {
+        $this->fetch->configure($origins, $options);
     }
 
     /** TS から `import { x } from '<name>'` で使える PHP 実装のモジュールを登録する。 */
