@@ -15,6 +15,12 @@ require_once __DIR__ . '/logicchain/Builder.php';
 require_once __DIR__ . '/logicchain/Builtins.php';
 require_once __DIR__ . '/logicchain/Async.php';
 require_once __DIR__ . '/logicchain/Extras.php';
+require_once __DIR__ . '/src/Bridge.php';
+require_once __DIR__ . '/db/Schema.php';
+require_once __DIR__ . '/db/Num.php';
+require_once __DIR__ . '/db/Client.php';
+require_once __DIR__ . '/db/Push.php';
+require_once __DIR__ . '/db/Native.php';
 
 /**
  * nodephp: TypeScript を PHP の中で配列(ロジックチェーン)に変換し、LogicChain で実行する。
@@ -38,6 +44,15 @@ final class Engine
         Rt::reset();
         Rt::$root = $real;
         Rt::$parser = self::parseFile(...);
+        // 組み込みのモジュール: DB ドライバ(nodephp:db)と、その別名(@prisma/client)
+        Rt::$builtinFiles = [
+            'nodephp:db' => __DIR__ . '/lib/db.ts',
+            '@prisma/client' => __DIR__ . '/lib/prisma.ts',
+        ];
+        Rt::$internalModules = [
+            'nodephp:db/native' => [static fn() => Db\Native::exports(), __DIR__ . '/lib/'],
+        ];
+        Db\Native::reset();
     }
 
     /** TS から `import { x } from '<name>'` で使える PHP 実装のモジュールを登録する。 */
