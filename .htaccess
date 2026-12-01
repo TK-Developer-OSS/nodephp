@@ -1,0 +1,2 @@
+# ソースとライブラリは Web から直接取得させない
+Require all denied
