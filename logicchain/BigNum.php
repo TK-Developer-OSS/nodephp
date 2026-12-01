@@ -1,13 +1,13 @@
 <?php
 /**
- * 桁数に上限のない 10 進数の計算(Decimal と BigInt で使う)。値は "-123.45" のような文字列。
+ * 桁数に上限のない 10 進数の計算(BigInt と、DB ドライバの Decimal で使う)。値は "-123.45" のような文字列。
  * BCMath があれば使い、無ければ純粋な PHP で計算する(結果は同じ)。
  */
 declare(strict_types=1);
 
-namespace NodePHP\Db;
+namespace LogicPHP\LogicChain;
 
-final class Num
+final class BigNum
 {
     private static ?bool $bc = null;
 
@@ -131,6 +131,78 @@ final class Num
     }
 
     // ------------------------------------------------------------------ 整数(BigInt でも使う)
+
+    /** 整数の文字列("123"・"0xff"・"0b101"・"0o17"・前後の空白・符号つき)を 10 進の文字列にする。読めなければ null。 */
+    public static function parseInt(string $s): ?string
+    {
+        $s = trim($s, " \t\n\r\v\f");
+        if ($s === '') {
+            return '0';
+        }
+        if (preg_match('/^([+-]?)(\d+)$/', $s, $m)) {
+            $d = ltrim($m[2], '0');
+            return $d === '' ? '0' : ($m[1] === '-' ? '-' : '') . $d;
+        }
+        if (!preg_match('/^0([xXbBoO])([0-9a-fA-F]+)$/', $s, $m)) {
+            return null;
+        }
+        $base = ['x' => 16, 'b' => 2, 'o' => 8][strtolower($m[1])];
+        $out = '0';
+        foreach (str_split(strtolower($m[2])) as $c) {
+            $d = (int)base_convert($c, 16, 10);
+            if ($d >= $base) {
+                return null;
+            }
+            $out = self::iadd(self::imul($out, (string)$base), (string)$d);
+        }
+        return $out;
+    }
+
+    /** 10 進の整数の文字列を、基数 radix(2〜36)の文字列にする。 */
+    public static function toRadix(string $v, int $radix): string
+    {
+        if ($radix === 10) {
+            return $v;
+        }
+        $neg = $v[0] === '-';
+        $u = ltrim($v, '-');
+        if ($u === '0') {
+            return '0';
+        }
+        $out = '';
+        while ($u !== '0') {
+            [$u, $r] = self::idiv($u, (string)$radix);
+            $out = base_convert($r, 10, 36) . $out;
+        }
+        return ($neg ? '-' : '') . $out;
+    }
+
+    /** 累乗(指数は 0 以上の整数) */
+    public static function ipow(string $a, string $e): string
+    {
+        if ($e[0] === '-') {
+            throw new \InvalidArgumentException('Exponent must be non-negative');
+        }
+        if (strlen($e) > 7) {
+            throw new \InvalidArgumentException('Maximum BigInt size exceeded');
+        }
+        $n = (int)$e;
+        $result = '1';
+        $base = $a;
+        while ($n > 0) {
+            if ($n & 1) {
+                $result = self::imul($result, $base);
+            }
+            $n >>= 1;
+            if ($n > 0) {
+                $base = self::imul($base, $base);
+            }
+            if (strlen($result) > 1000000 || strlen($base) > 1000000) {
+                throw new \InvalidArgumentException('Maximum BigInt size exceeded');
+            }
+        }
+        return $result;
+    }
 
     public static function icmp(string $a, string $b): int
     {

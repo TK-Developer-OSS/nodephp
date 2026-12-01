@@ -42,6 +42,8 @@ final class Client
     public ?\Closure $makeDecimal = null;
     /** @var \Closure(float):mixed TS の Date を作る */
     public \Closure $makeDate;
+    /** @var \Closure(string):mixed|null BigInt の値を TS の BigInt にする */
+    public ?\Closure $makeBigInt = null;
 
     public function __construct(public PDO $pdo, public Schema $schema)
     {
@@ -327,7 +329,8 @@ final class Client
             case 'Int':
                 return (int)$v;
             case 'BigInt':
-                return is_int($v) ? $v : (int)$v;
+                $s = is_int($v) ? (string)$v : (is_float($v) ? sprintf('%.0f', $v) : (string)$v);
+                return $this->makeBigInt !== null ? ($this->makeBigInt)($s) : (int)$s;
             case 'Float':
                 return (float)$v;
             case 'Decimal':

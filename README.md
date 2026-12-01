@@ -53,13 +53,13 @@ TypeScript ──字句解析・構文解析──▶ 多次元の連想配列 �
 | ジェネレーター | `function*`、`yield` / `yield*`、async ジェネレーター、`Symbol.iterator` |
 | モジュール | `import` / `export`、`import * as`、動的 `import()`、トップレベル `await` |
 | 型の構文 | 型注釈、`interface`、`type`、ジェネリクス、`as`、`satisfies`、`enum`、`namespace` |
-| 組み込み | Math、JSON、Map、Set、WeakMap、Date、RegExp、Symbol、URL、URLSearchParams、Intl.NumberFormat、`structuredClone` ほか |
+| 組み込み | BigInt(64 ビットを超える値のビット演算を除く)、Math、JSON、Map、Set、WeakMap、Date、RegExp、Symbol、URL、URLSearchParams、Intl.NumberFormat、`structuredClone` ほか |
 
 非同期は PHP の Fiber で実装しており、`await` の前後の実行順も Node.js と同じになります。
 
 ### 対応していないもの
 
-`var`、`String.raw`、デコレーター、BigInt、`Proxy` / `Reflect`、型付き配列、プロトタイプの操作、そして **`eval` と `new Function`(意図して用意していません)**。
+`var`、`String.raw`、デコレーター、`Proxy` / `Reflect`、型付き配列、プロトタイプの操作、そして **`eval` と `new Function`(意図して用意していません)**。
 対応していない構文は、行番号つきのエラーで止まります。
 
 ## 安全のための仕組み
@@ -88,7 +88,7 @@ const rows = await prisma.$queryRaw`SELECT * FROM "User" WHERE id = ${user.id}`
 - **スキーマ。** アプリの最上位に Prisma の書式の `schema.nodephp` を置きます(`DB` では TS のオブジェクトでも渡せます)。`model`・`enum`・`@id`・`@unique`・`@default`・`@map`・`@updatedAt`・`@relation`・`@@id`・`@@unique`・`@@index`・`@@map` に対応しています。
 - **接続。** Prisma の URL(`file:./dev.sqlite`、`mysql://…`、`postgresql://…`)を、スキーマの `datasource` か `new PrismaClient({ datasourceUrl })` で渡します。内部で PDO の DSN に変換して接続するだけで、特定の DB に特化しません。sqlite のファイルは自動では作りません(無ければエラー)。
 - **使える操作。** `findMany`・`findFirst`・`findUnique`(`OrThrow` も)・`count`・`aggregate`・`groupBy`・`create`・`createMany`・`update`・`updateMany`・`upsert`・`delete`・`deleteMany`、`where` の演算子一式(`equals`・`not`・`in`・`notIn`・`lt`・`lte`・`gt`・`gte`・`contains`・`startsWith`・`endsWith`・`mode: 'insensitive'`・`AND`・`OR`・`NOT`)、関連(`include`・`select` の入れ子・`some`・`every`・`none`・`is`・`isNot`・`_count`、入れ子の `create`・`connect`・`connectOrCreate`・`disconnect`・`set`・`update`・`updateMany`・`deleteMany`、暗黙の多対多)、`$transaction`(配列と関数)、`$queryRaw`・`$executeRaw`・`Prisma.sql`・`Prisma.join`。
-- **型。** 日時は `Date`、`Json` はオブジェクト、`Decimal` は `Prisma.Decimal` で返します。保存形式も Prisma と同じです(sqlite の日時は 1970 年からのミリ秒)。
+- **型。** 日時は `Date`、`Json` はオブジェクト、`BigInt` は BigInt、`Decimal` は `Prisma.Decimal` で返します。保存形式も Prisma と同じです(sqlite の日時は 1970 年からのミリ秒)。
 - **表の作成。** `php bin/db.php push --schema schema.nodephp [--create]`(Prisma の `db push` と同じ。足りない表・列・索引・外部キーを作り、消すことはしません)。
 - **安全。** 表名・列名はスキーマにあるものだけ、値はすべて型つきのプレースホルダーで渡します。生の SQL は `$queryRaw` などのタグ付きテンプレートだけで、文字列から SQL を組み立てる `$queryRawUnsafe`・`$executeRawUnsafe`・`Prisma.raw` は、呼ぶと必ず止まります。
 - **まだ無いもの。** `cursor`・`distinct`・`having`・関連での並べ替え・`createManyAndReturn`・`$extends`・`$use`・`$on`・migrate。sqlite の `Decimal` は 15 桁を超えると丸められます(sqlite の制約。MySQL・PostgreSQL は正確)。動作確認は sqlite で行っています。
@@ -123,7 +123,7 @@ $ php tests/safety.php              # 安全性: 上限、ファイルの範囲�
 $ php tests/db.php                  # DB ドライバ: tests/db/*.ts を、db push した空の sqlite で実行する
 ```
 
-適合テストの合格率は **98.1%(313 / 319)** です。不合格は、上の「対応していないもの」に挙げた機能です。
+適合テストの合格率は **98.4%(314 / 319)** です。不合格は、上の「対応していないもの」に挙げた機能です。
 テストの正解を作るときだけ Node.js(22 以降)を使います(`php tests/conformance/gen.php`)。
 
 ## 構成

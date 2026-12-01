@@ -99,6 +99,19 @@ final class JsFunction
  * PHP で実装した関数。登録表に載せたものだけが TS から呼べる。
  * $fn は function(array $args, mixed $this): mixed
  */
+/** BigInt の値。v は 10 進の整数の文字列("-123")。値として比べる(=== は v の一致)。 */
+final class JsBigInt
+{
+    public function __construct(public string $v)
+    {
+    }
+
+    public function __toString(): string
+    {
+        return $this->v;
+    }
+}
+
 final class NativeFunction
 {
     /** @param array<string,mixed> $p 静的プロパティ(Number.MAX_SAFE_INTEGER など) */

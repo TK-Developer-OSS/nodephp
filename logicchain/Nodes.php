@@ -475,7 +475,11 @@ final class NegNode extends UnaryNode
 {
     public function eval(Env $e): mixed
     {
-        $n = Rt::toNum($this->arg->eval($e));
+        $v = $this->arg->eval($e);
+        if ($v instanceof JsBigInt) {
+            return new JsBigInt($v->v === '0' ? '0' : ($v->v[0] === '-' ? substr($v->v, 1) : '-' . $v->v));
+        }
+        $n = Rt::toNum($v);
         return $n === 0 ? -0.0 : -$n;
     }
 }
@@ -484,7 +488,11 @@ final class PlusNode extends UnaryNode
 {
     public function eval(Env $e): mixed
     {
-        return Rt::toNum($this->arg->eval($e));
+        $v = $this->arg->eval($e);
+        if ($v instanceof JsBigInt) {
+            throw Rt::err('TypeError', 'Cannot convert a BigInt value to a number');
+        }
+        return Rt::toNum($v);
     }
 }
 
@@ -492,7 +500,11 @@ final class BitNotNode extends UnaryNode
 {
     public function eval(Env $e): mixed
     {
-        return ~Rt::toInt32($this->arg->eval($e));
+        $v = $this->arg->eval($e);
+        if ($v instanceof JsBigInt) {
+            return Rt::bigop('Sub', new JsBigInt(BigNum::neg($v->v)), new JsBigInt('1'));
+        }
+        return ~Rt::toInt32($v);
     }
 }
 
@@ -567,6 +579,10 @@ final class UpdateNode extends Expr
                 throw Rt::err('TypeError', 'Assignment to constant variable.');
             }
             $old = $s->v[$n];
+            if ($old instanceof JsBigInt) {
+                $new = $s->v[$n] = Rt::bigop('Add', $old, new JsBigInt((string)$this->delta));
+                return $this->prefix ? $new : $old;
+            }
             if (!is_int($old)) {
                 $old = Rt::toNum($old);
             }
@@ -574,8 +590,8 @@ final class UpdateNode extends Expr
         } else {
             $o = $t->obj->eval($e);
             $k = $t instanceof MemberNode ? $t->name : $t->index->eval($e);
-            $old = Rt::toNum(Rt::get($o, $k));
-            $new = $old + $this->delta;
+            $old = Rt::get($o, $k);
+            $new = $old instanceof JsBigInt ? Rt::bigop('Add', $old, new JsBigInt((string)$this->delta)) : ($old = Rt::toNum($old)) + $this->delta;
             Rt::set($o, $k, $new);
         }
         return $this->prefix ? $new : $old;
@@ -607,7 +623,13 @@ final class SubNode extends BinaryNode
     {
         $a = $this->left->eval($e);
         $b = $this->right->eval($e);
-        return is_int($a) && is_int($b) ? $a - $b : Rt::toNum($a) - Rt::toNum($b);
+        if (is_int($a) && is_int($b)) {
+            return $a - $b;
+        }
+        if ($a instanceof JsBigInt || $b instanceof JsBigInt) {
+            return Rt::bigop('Sub', $a, $b);
+        }
+        return Rt::toNum($a) - Rt::toNum($b);
     }
 }
 
@@ -623,6 +645,9 @@ final class MulNode extends BinaryNode
                 return $r;
             }
         }
+        if ($a instanceof JsBigInt || $b instanceof JsBigInt) {
+            return Rt::bigop('Mul', $a, $b);
+        }
         return Rt::mul(Rt::toNum($a), Rt::toNum($b));
     }
 }
@@ -631,7 +656,12 @@ final class DivNode extends BinaryNode
 {
     public function eval(Env $e): mixed
     {
-        return Rt::div(Rt::toNum($this->left->eval($e)), Rt::toNum($this->right->eval($e)));
+        $a = $this->left->eval($e);
+        $b = $this->right->eval($e);
+        if ($a instanceof JsBigInt || $b instanceof JsBigInt) {
+            return Rt::bigop('Div', $a, $b);
+        }
+        return Rt::div(Rt::toNum($a), Rt::toNum($b));
     }
 }
 
@@ -644,6 +674,9 @@ final class ModNode extends BinaryNode
         if (is_int($a) && is_int($b) && $b !== 0) {
             return $a % $b;
         }
+        if ($a instanceof JsBigInt || $b instanceof JsBigInt) {
+            return Rt::bigop('Mod', $a, $b);
+        }
         return Rt::mod(Rt::toNum($a), Rt::toNum($b));
     }
 }
@@ -652,7 +685,12 @@ final class PowNode extends BinaryNode
 {
     public function eval(Env $e): mixed
     {
-        return Rt::pow(Rt::toNum($this->left->eval($e)), Rt::toNum($this->right->eval($e)));
+        $a = $this->left->eval($e);
+        $b = $this->right->eval($e);
+        if ($a instanceof JsBigInt || $b instanceof JsBigInt) {
+            return Rt::bigop('Pow', $a, $b);
+        }
+        return Rt::pow(Rt::toNum($a), Rt::toNum($b));
     }
 }
 
@@ -665,6 +703,9 @@ final class EqualsNode extends BinaryNode
         $b = $this->right->eval($e);
         if (is_int($a) || is_float($a)) {
             return (is_int($b) || is_float($b)) && $a == $b;
+        }
+        if ($a instanceof JsBigInt) {
+            return $b instanceof JsBigInt && $a->v === $b->v;
         }
         return $a === $b;
     }
