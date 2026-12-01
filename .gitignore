@@ -1,0 +1,3 @@
+# README.md 以外の Markdown は公開しない
+*.md
+!README.md

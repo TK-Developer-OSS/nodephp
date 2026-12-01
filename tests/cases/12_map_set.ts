@@ -1,0 +1,17 @@
+const m = new Map<any, any>([["a", 1], ["b", 2]])
+m.set("c", 3).set(1, "num").set("1", "str"); const key = { k: 1 }; m.set(key, "obj").set(NaN, "nan")
+console.log(m.size, m.get("a"), m.get(1), m.get("1"), m.get(key), m.get({ k: 1 }), m.get(NaN), m.has("b"), m.has("zz"), m.delete("b"), m.delete("b"), m.size)
+const out: string[] = []
+for (const [k, v] of m) out.push(typeof k + "=" + v)
+m.forEach((v, k) => out.push(String(v)))
+console.log(out.join(" "), [...m.keys()].length, [...m.values()].slice(0, 2), Array.from(m.entries())[0], [...m].length)
+const s = new Set([1, 2, 2, 3, "1"])
+s.add(4).add(1); console.log(s.size, s.has(2), s.has("2"), s.delete(2), [...s], Array.from(s).map(x => typeof x).join(""))
+const uniq = [...new Set("mississippi")].join(""); console.log(uniq)
+const groups = new Map<string, number[]>()
+for (const n of [1, 2, 3, 4, 5]) { const k = n % 2 ? "odd" : "even"; if (!groups.has(k)) groups.set(k, []); groups.get(k)!.push(n) }
+console.log(JSON.stringify([...groups]), groups.get("odd")!.length, m instanceof Map, s instanceof Set, m instanceof Set)
+m.clear(); console.log(m.size, new Map().size, new Set().has(undefined))
+let acc = 0; s.forEach(v => { if (typeof v === "number") acc += v }); console.log(acc)
+console.log(new Map([[1, 2]]), new Set(["a"]), new Map(), JSON.stringify(new Map([[1, 2]])))
+const d = new Date(86400000 * 365.25 * 30); console.log(d.toISOString(), d.getTime(), JSON.stringify({ d }), new Date("2026-12-01T00:00:00Z").getTime(), typeof Date.now(), new Date(2026, 0, 15, 10, 30).getMonth(), new Date(2026, 11, 1).getFullYear(), new Date("2026-03-05T12:34:56.789Z").toISOString())

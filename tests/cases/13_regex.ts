@@ -1,0 +1,11 @@
+console.log(/^[a-z]+$/.test("abc"), /^[a-z]+$/.test("aBc"), /^[a-z]+$/i.test("aBc"), /\d+/.test("a1"), /^\d+$/.test("１２"), /a.c/.test("a\nc"), /a.c/s.test("a\nc"), /^b/m.test("a\nb"), /end$/.test("end\n"))
+console.log("2026-12-01".replace(/(\d+)-(\d+)-(\d+)/, "$3/$2/$1"), "a1b22c".replace(/\d+/g, n => `<${n}>`), "x-y_z".replace(/[-_]/g, ""), "aaa".replace(/a/, "b"), "path/to/file".replace(/\//g, "."))
+console.log("a1b22c333".match(/\d+/g), "abc".match(/z/g), "abc".match(/z/), "k=v".match(/(\w)=(\w)/)!.slice(1), "k=v".match(/(?<key>\w)=(?<val>\w)/)!.groups!.val, "xay".match(/a/)!.index)
+console.log("a, b;c".split(/[,;]\s*/), "a1b2".split(/(\d)/), "abc".split(/(?:)/), "The Quick".search(/Q/), "abc".search(/z/))
+const re = /(\w)(\d)/g; let mm: RegExpExecArray | null; const found: string[] = []
+while ((mm = re.exec("a1 b2 c3")) !== null) found.push(mm[1] + mm[2] + "@" + mm.index)
+console.log(found, re.lastIndex, re.source, re.flags, String(re), re.global)
+const dyn = new RegExp("\\{\\{" + "name" + "\\}\\}", "g"); console.log("Hi {{name}} and {{name}}".replace(dyn, "TK"), new RegExp("a/b").test("a/b"), new RegExp(/x/gi).flags)
+console.log("<b>&'\"".replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" } as any)[c]))
+console.log(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test("a@b.co"), /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test("a@b"), /日本(語)?/.exec("日本語です")![1], "aXbxc".replaceAll(/x/gi, "-"), [..."a1b2".matchAll(/\d/g)].map(m => m[0] + m.index))
+console.log("x".replace(/(y)?x/, "[$1]"), "abc".replace(/(?<first>a)/, "$<first>$<first>"), "$1".replace("$1", "$$"), "tel: 090-1234".replace(/\D/g, "").length, /[/]/.test("a/b"), 4 / 2 / 1)
