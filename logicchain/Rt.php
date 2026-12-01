@@ -30,6 +30,10 @@ final class Rt
 
     /** @var array<string,array<string,mixed>> 組み込みモジュール(名前 => エクスポート) */
     public static array $modules = [];
+    /** @var array<string,string> 組み込みの TS モジュール(名前 → ファイル)。例: 'nodephp:db' → lib/db.ts */
+    public static array $builtinFiles = [];
+    /** @var array<string,array{0:\Closure|array,1:string}> 内部のモジュール(名前 → [エクスポートを作る関数, 読み込みを許すディレクトリ]) */
+    public static array $internalModules = [];
     /** @var array<string,array<string,mixed>> 読み込み済みモジュール(実パス => エクスポート) */
     public static array $loaded = [];
     /** import できるファイルの範囲(このディレクトリの外は読めない) */
@@ -1071,6 +1075,21 @@ final class Rt
         if (!str_starts_with($spec, './') && !str_starts_with($spec, '../')) {
             if (isset(self::$modules[$spec])) {
                 return self::$modules[$spec];
+            }
+            if (isset(self::$builtinFiles[$spec])) {
+                return self::loadFile(self::$builtinFiles[$spec]);
+            }
+            if (isset(self::$internalModules[$spec])) {
+                [$exports, $dir] = self::$internalModules[$spec];
+                // 内部のモジュールは、NodePHP に組み込みの TS からだけ読み込める
+                if (!str_starts_with($fromFile, $dir)) {
+                    throw self::err('Error', "Cannot find module '{$spec}'");
+                }
+                if ($exports instanceof \Closure) {
+                    $exports = $exports();
+                    self::$internalModules[$spec][0] = $exports;
+                }
+                return $exports;
             }
             throw self::err('Error', "Cannot find module '{$spec}'");
         }

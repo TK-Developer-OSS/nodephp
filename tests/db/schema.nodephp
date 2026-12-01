@@ -1,0 +1,60 @@
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.sqlite"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  name      String?
+  role      Role     @default(USER)
+  active    Boolean  @default(true)
+  score     Float    @default(0)
+  balance   Decimal  @default(0)
+  profile   Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  posts     Post[]
+}
+
+model Post {
+  id        Int        @id @default(autoincrement())
+  title     String
+  published Boolean    @default(false)
+  views     Int        @default(0)
+  author    User?      @relation(fields: [authorId], references: [id])
+  authorId  Int?
+  tags      Tag[]
+  @@index([authorId])
+}
+
+model Tag {
+  id    Int    @id @default(autoincrement())
+  name  String @unique
+  posts Post[]
+}
+
+model Profile {
+  id     Int    @id @default(autoincrement())
+  bio    String
+  user   Member @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId Int    @unique
+}
+
+model Member {
+  id      Int      @id @default(autoincrement())
+  code    String
+  group   String
+  profile Profile?
+  @@unique([group, code])
+  @@map("members")
+}

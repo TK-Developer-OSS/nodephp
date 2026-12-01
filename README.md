@@ -68,6 +68,31 @@ TypeScript ──字句解析・構文解析──▶ 多次元の連想配列 �
 - **読めるファイルを限定。** `import` できるのは、指定したディレクトリの中の `.ts` ファイルだけです。
 - **上限つきで実行。** 実行の手数、呼び出しの深さ、配列や文字列の大きさ、構文の入れ子の深さに上限があります。無限ループは途中で止まり、TypeScript の `try` / `catch` では握りつぶせません。
 
+## DB ドライバ(nodephp:db)
+
+PDO の上に、Prisma と同じ書き方の DB ドライバを組み込んでいます。TypeScript 側は入口だけで、問い合わせの検査・SQL の組み立て・実行は PHP 側で行います。
+
+```ts
+import { PrismaClient } from '@prisma/client'      // または import { DB } from 'nodephp:db'
+
+const prisma = new PrismaClient()
+const user = await prisma.user.create({ data: { email: 'a@example.com', posts: { create: { title: 'Hello' } } } })
+const users = await prisma.user.findMany({
+  where: { posts: { some: { published: true } } },
+  include: { posts: { orderBy: { id: 'desc' } }, _count: { select: { posts: true } } },
+})
+const rows = await prisma.$queryRaw`SELECT * FROM "User" WHERE id = ${user.id}`
+```
+
+- **2 つの名前。** `nodephp:db` の `DB` と、その別名の `@prisma/client` の `PrismaClient`。中身は同じです。`@prisma/client` は Prisma で書かれたコードを動かすための別名で、Prisma 社とは関係ありません。
+- **スキーマ。** アプリの最上位に Prisma の書式の `schema.nodephp` を置きます(`DB` では TS のオブジェクトでも渡せます)。`model`・`enum`・`@id`・`@unique`・`@default`・`@map`・`@updatedAt`・`@relation`・`@@id`・`@@unique`・`@@index`・`@@map` に対応しています。
+- **接続。** Prisma の URL(`file:./dev.sqlite`、`mysql://…`、`postgresql://…`)を、スキーマの `datasource` か `new PrismaClient({ datasourceUrl })` で渡します。内部で PDO の DSN に変換して接続するだけで、特定の DB に特化しません。sqlite のファイルは自動では作りません(無ければエラー)。
+- **使える操作。** `findMany`・`findFirst`・`findUnique`(`OrThrow` も)・`count`・`aggregate`・`groupBy`・`create`・`createMany`・`update`・`updateMany`・`upsert`・`delete`・`deleteMany`、`where` の演算子一式(`equals`・`not`・`in`・`notIn`・`lt`・`lte`・`gt`・`gte`・`contains`・`startsWith`・`endsWith`・`mode: 'insensitive'`・`AND`・`OR`・`NOT`)、関連(`include`・`select` の入れ子・`some`・`every`・`none`・`is`・`isNot`・`_count`、入れ子の `create`・`connect`・`connectOrCreate`・`disconnect`・`set`・`update`・`updateMany`・`deleteMany`、暗黙の多対多)、`$transaction`(配列と関数)、`$queryRaw`・`$executeRaw`・`Prisma.sql`・`Prisma.join`。
+- **型。** 日時は `Date`、`Json` はオブジェクト、`Decimal` は `Prisma.Decimal` で返します。保存形式も Prisma と同じです(sqlite の日時は 1970 年からのミリ秒)。
+- **表の作成。** `php bin/db.php push --schema schema.nodephp [--create]`(Prisma の `db push` と同じ。足りない表・列・索引・外部キーを作り、消すことはしません)。
+- **安全。** 表名・列名はスキーマにあるものだけ、値はすべて型つきのプレースホルダーで渡します。生の SQL は `$queryRaw` などのタグ付きテンプレートだけで、文字列から SQL を組み立てる `$queryRawUnsafe`・`$executeRawUnsafe`・`Prisma.raw` は、呼ぶと必ず止まります。
+- **まだ無いもの。** `cursor`・`distinct`・`having`・関連での並べ替え・`createManyAndReturn`・`$extends`・`$use`・`$on`・migrate。sqlite の `Decimal` は 15 桁を超えると丸められます(sqlite の制約。MySQL・PostgreSQL は正確)。動作確認は sqlite で行っています。
+
 ## 使い方
 
 PHP 8.1 以降が必要です(Fiber を使うため)。
@@ -92,12 +117,13 @@ $result  = $engine->call($exports['handler'], ['arg']);      // async 関数な�
 ## テスト
 
 ```console
-$ php tests/conformance/cli.php     # 適合テスト: 317 項目を Node.js の出力と比べる
+$ php tests/conformance/cli.php     # 適合テスト: 319 項目を Node.js の出力と比べる
 $ php tests/run.php                 # 差分テスト: テスト用の .ts を Node.js と NodePHP で実行して比べる
 $ php tests/safety.php              # 安全性: 上限、ファイルの範囲、PHP 側へ届かないこと
+$ php tests/db.php                  # DB ドライバ: tests/db/*.ts を、db push した空の sqlite で実行する
 ```
 
-適合テストの合格率は **98.1%(311 / 317)** です。不合格は、上の「対応していないもの」に挙げた機能です。
+適合テストの合格率は **98.1%(313 / 319)** です。不合格は、上の「対応していないもの」に挙げた機能です。
 テストの正解を作るときだけ Node.js(22 以降)を使います(`php tests/conformance/gen.php`)。
 
 ## 構成
@@ -106,8 +132,12 @@ $ php tests/safety.php              # 安全性: 上限、ファイルの範囲�
 nodephp.php        入口(NodePHP\Engine)
 src/               字句解析器と構文解析器(TypeScript → 配列)
 logicchain/        実行エンジン(配列 → ノードの木 → 評価、組み込み、Promise とイベントループ)
+db/                DB ドライバの PHP 側(スキーマ・問い合わせの組み立て・db push・数の計算)
+lib/               組み込みの TypeScript(nodephp:db、@prisma/client)
+types/             組み込みのモジュールの型(db.d.ts)
 bin/run.php        コマンドラインから実行する
-tests/             差分テスト・安全性テスト・適合テスト
+bin/db.php         DB ドライバの db push
+tests/             差分テスト・安全性テスト・適合テスト・DB ドライバのテスト
 ```
 
 `logicchain/` は、ロジックを左右のオペランドを持つノードの連なりとして扱う実行方式「LogicChain」の実装です。
