@@ -48,6 +48,8 @@ final class Rt
     public static int $timerSeq = 0;
     /** setTimeout 用の仮想の時刻(ミリ秒)。実際には待たない。 */
     public static float $clock = 0.0;
+    /** @var list<IoSource> 実際の入出力(fetch など)。マイクロタスクが尽きたら待つ。 */
+    public static array $io = [];
     /** @var array<int,JsObject> 失敗したまま誰も受け取っていない Promise */
     public static array $unhandled = [];
     /** @var array<int,JsObject> 決着していない Promise の台帳(上限の管理と、片付けを 1 個ずつ行うため) */
@@ -68,6 +70,9 @@ final class Rt
         self::$micro = [];
         self::$timers = [];
         self::$unhandled = [];
+        foreach (self::$io as $s) {
+            $s->reset();
+        }
     }
 
     public static function reset(): void
@@ -146,6 +151,18 @@ final class Rt
             }
             if ($until !== null && $until->in[0] !== 0) {
                 return;
+            }
+            // 実際の入出力: タイマーが無ければ何か進むまで待つ。あれば待たずに進め、進まなければタイマーへ
+            $busy = false;
+            $progressed = false;
+            foreach (self::$io as $s) {
+                if ($s->busy()) {
+                    $busy = true;
+                    $progressed = $s->wait(!self::$timers) || $progressed;
+                }
+            }
+            if ($progressed || ($busy && !self::$timers)) {
+                continue;
             }
             if (!self::$timers) {
                 break;

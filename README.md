@@ -93,6 +93,35 @@ const rows = await prisma.$queryRaw`SELECT * FROM "User" WHERE id = ${user.id}`
 - **安全。** 表名・列名はスキーマにあるものだけ、値はすべて型つきのプレースホルダーで渡します。生の SQL は `$queryRaw` などのタグ付きテンプレートだけで、文字列から SQL を組み立てる `$queryRawUnsafe`・`$executeRawUnsafe`・`Prisma.raw` は、呼ぶと必ず止まります。
 - **まだ無いもの。** `cursor`・`distinct`・`having`・関連での並べ替え・`createManyAndReturn`・`$extends`・`$use`・`$on`・migrate。sqlite の `Decimal` は 15 桁を超えると丸められます(sqlite の制約。MySQL・PostgreSQL は正確)。動作確認は sqlite で行っています。
 
+## Web の部品(fetch・html・defer・region)
+
+外部サービスの呼び出しも画面の描画も、TypeScript の async/await で書けます。
+
+```ts
+import { html, defer, region } from 'nodephp:html'
+
+export async function render() {
+  const page = Number(request.query.page ?? 1)
+  return html`<!doctype html>
+    <h1>News</h1>
+    ${region('list', html`
+      <ul>${(await latest(page)).map((n) => html`<li>${n.title}</li>`)}</ul>
+      ${defer(async () => html`<p>${(await (await fetch(WEATHER_API)).json()).text}</p>`, html`<p>loading…</p>`)}
+      <a href="?page=${page + 1}" data-np-nav="list">next</a>`)}`
+}
+```
+
+- **`fetch`。** Node.js と同じ使い方です。中身は PHP の curl_multi で、イベントループにつながっているので、`Promise.all` で本当に並列に通信します。呼べる相手は登録制で、PHP 側の `$engine->allowFetch(['https://api.example.com'])` で許可した origin だけです(既定は何も呼べません)。`'*'` を許可しても、内部のアドレス(127.0.0.1・10.x・192.168.x など)は拒みます。リダイレクトの行き先も毎回確かめます。時間・応答の大きさ・同時に走らせる数・回数に上限があります。
+- **`html`…``。** 値を自動でエスケープして、安全な HTML の値を作ります。安全な HTML の値は PHP 側だけが作れ、TypeScript からは書き換えられません。
+- **`defer(async 関数, 仮の表示)`。** 後から流して出力する部分です。`NodePHP\Web\Stream` がページの骨組みを先に送り、`defer` の部分は終わった順に同じレスポンスへ追記して差し替えます(React の Suspense と同じ考え方)。
+- **`region(名前, 中身)`。** 部分差し替えの単位です。`data-np-nav="名前"` を付けたリンク・GET のフォームは、ページ全体を読み直さずに、その region の中身だけを取り替えます。URL・戻るボタンはそのまま効き、マウスが乗った時点で先読みします。View Transitions API があれば切り替えをなめらかにします。ブラウザ側の処理は `.js` のファイルや URL を作らず、最初の region と一緒に流します。JS が動かなくても普通のリンクとして動きます。
+
+```php
+$engine->allowFetch(['https://api.example.com']);
+$page = $engine->call($exports['render']);
+(new NodePHP\Web\Stream())->send($page, NodePHP\Web\Stream::requestedRegion());
+```
+
 ## 使い方
 
 PHP 8.1 以降が必要です(Fiber を使うため)。
@@ -121,6 +150,7 @@ $ php tests/conformance/cli.php     # 適合テスト: 319 項目を Node.js の
 $ php tests/run.php                 # 差分テスト: テスト用の .ts を Node.js と NodePHP で実行して比べる
 $ php tests/safety.php              # 安全性: 上限、ファイルの範囲、PHP 側へ届かないこと
 $ php tests/db.php                  # DB ドライバ: tests/db/*.ts を、db push した空の sqlite で実行する
+$ php tests/web.php                 # Web の部品: fetch(テスト用のサーバーを立てて本物の通信で)・html・defer・region・流して出力
 ```
 
 適合テストの合格率は **98.4%(314 / 319)** です。不合格は、上の「対応していないもの」に挙げた機能です。
@@ -133,11 +163,12 @@ nodephp.php        入口(NodePHP\Engine)
 src/               字句解析器と構文解析器(TypeScript → 配列)
 logicchain/        実行エンジン(配列 → ノードの木 → 評価、組み込み、Promise とイベントループ)
 db/                DB ドライバの PHP 側(スキーマ・問い合わせの組み立て・db push・数の計算)
+web/               Web の部品(html・defer・region、fetch、流して出力する Stream と部分差し替え)
 lib/               組み込みの TypeScript(nodephp:db、@prisma/client)
-types/             組み込みのモジュールの型(db.d.ts)
+types/             組み込みのモジュールの型(db.d.ts、html.d.ts)
 bin/run.php        コマンドラインから実行する
 bin/db.php         DB ドライバの db push
-tests/             差分テスト・安全性テスト・適合テスト・DB ドライバのテスト
+tests/             差分テスト・安全性テスト・適合テスト・DB ドライバのテスト・Web の部品のテスト
 ```
 
 `logicchain/` は、ロジックを左右のオペランドを持つノードの連なりとして扱う実行方式「LogicChain」の実装です。
@@ -152,7 +183,7 @@ sitepress でまだ使っていない機能は、作ってありますが確認�
 - **MySQL・PostgreSQL。** 接続・SQL の組み立て・`db push` は作ってありますが、動作確認は sqlite でだけ行っています。
 - **BigInt・Decimal。** 大きい数の計算は、BCMath があれば使い、無ければ純粋な PHP で行います(BCMath は必須ではありません)。BigInt のビット演算は 64 ビットまでです。`Decimal` のメソッドは一部だけです。
 - **`@prisma/client` の別名。** Prisma で書かれたコードを動かすための名前です。上の「まだ無いもの」が残っており、本物の Prisma と結果を比べるテストはこれからです。
-- **`fetch`。** まだありません(外へ HTTP で取りに行く処理は未対応)。
+- **`fetch`。** `Request`・`Response`・`Headers` のコンストラクタ、`arrayBuffer()`・`blob()`・本文のストリーム、`AbortSignal` はまだありません。
 
 ## ライセンス
 

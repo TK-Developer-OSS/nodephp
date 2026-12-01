@@ -112,6 +112,22 @@ final class JsBigInt
     }
 }
 
+/**
+ * 実際の入出力(通信など)を待つ仕組み。イベントループは、マイクロタスクが尽きたらこれを待つ。
+ * NodePHP の fetch(curl_multi)などが実装する。
+ */
+interface IoSource
+{
+    /** 終わっていない入出力があるか */
+    public function busy(): bool;
+
+    /** 入出力を進める。$block が true なら、何か 1 つ進むまで待つ。何か進んだら true。 */
+    public function wait(bool $block): bool;
+
+    /** 実行の終わり・やり直しのときに、残っている入出力を捨てる。 */
+    public function reset(): void;
+}
+
 final class NativeFunction
 {
     /** @param array<string,mixed> $p 静的プロパティ(Number.MAX_SAFE_INTEGER など) */
