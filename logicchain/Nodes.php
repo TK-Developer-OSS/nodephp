@@ -140,6 +140,57 @@ final class TemplateNode extends Expr
     }
 }
 
+/**
+ * タグつきテンプレートの文字列部分。JS と同じく、同じ場所では毎回同じ配列を渡す。
+ * この配列はソースに書かれた文字列からだけ作られるので、ホスト側(html タグなど)は
+ * isSite() で「ソースに直接書かれた文字列か」を確かめられる。
+ */
+final class TemplateStringsNode extends Expr
+{
+    /** @var \WeakMap<JsArray,list<string>>|null 作った配列 → 元の文字列 */
+    private static ?\WeakMap $sites = null;
+    private ?JsArray $arr = null;
+
+    /** @param list<string> $quasis */
+    public function __construct(public array $quasis)
+    {
+    }
+
+    public function eval(Env $e): mixed
+    {
+        if ($this->arr === null) {
+            $this->arr = new JsArray($this->quasis);
+            $this->arr->x['raw'] = new JsArray($this->quasis);
+            self::$sites ??= new \WeakMap();
+            self::$sites[$this->arr] = $this->quasis;
+        }
+        return $this->arr;
+    }
+
+    /** ソースのタグつきテンプレートから作られ、書き換えられていない配列なら、その文字列を返す。 */
+    public static function isSite(mixed $v): ?array
+    {
+        if (!$v instanceof JsArray || self::$sites === null || !isset(self::$sites[$v])) {
+            return null;
+        }
+        $q = self::$sites[$v];
+        return $v->a === $q ? $q : null;
+    }
+}
+
+final class TaggedTemplateNode extends Expr
+{
+    public function __construct(public CallNode $call)
+    {
+    }
+
+    public function eval(Env $e): mixed
+    {
+        $this->call->line = $this->line;
+        return $this->call->eval($e);
+    }
+}
+
 final class RegexNode extends Expr
 {
     public function __construct(public string $pattern, public string $flags)

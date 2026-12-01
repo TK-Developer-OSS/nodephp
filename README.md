@@ -45,7 +45,7 @@ TypeScript ──字句解析・構文解析──▶ 多次元の連想配列 �
 
 | 分類 | 内容 |
 |---|---|
-| 基本 | `let` / `const`、演算子一式、`??`、`?.`、テンプレートリテラル、スプレッド、分割代入 |
+| 基本 | `let` / `const`、演算子一式、`??`、`?.`、テンプレートリテラル(タグつきを含む)、スプレッド、分割代入 |
 | 制御 | `if`、`for`、`for-of`、`for-in`、`while`、`switch`、ラベルつき `break` / `continue`、`try` / `catch` / `finally` |
 | 関数 | 関数宣言、アロー関数、既定値、残余引数、クロージャ、`call` / `apply` / `bind` |
 | クラス | フィールド、引数プロパティ、getter / setter、`static`、継承と `super`、`abstract`、`#private` |
@@ -59,7 +59,7 @@ TypeScript ──字句解析・構文解析──▶ 多次元の連想配列 �
 
 ### 対応していないもの
 
-`var`、デコレーター、BigInt、`Proxy` / `Reflect`、型付き配列、プロトタイプの操作、そして **`eval` と `new Function`(意図して用意していません)**。
+`var`、`String.raw`、デコレーター、BigInt、`Proxy` / `Reflect`、型付き配列、プロトタイプの操作、そして **`eval` と `new Function`(意図して用意していません)**。
 対応していない構文は、行番号つきのエラーで止まります。
 
 ## 安全のための仕組み
