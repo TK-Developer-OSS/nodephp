@@ -317,3 +317,5 @@ Map と Set @@ Map.groupBy / Object.groupBy @@ p(Object.groupBy([1, 2, 3], x => 
 その他の組み込み @@ btoa / atob @@ p(btoa("hello"), atob("aGVsbG8="))
 その他の組み込み @@ crypto.randomUUID @@ const u = crypto.randomUUID(); p(u.length, /^[0-9a-f-]{36}$/.test(u))
 その他の組み込み @@ TextEncoder @@ p(Array.from(new TextEncoder().encode("あa")), new TextDecoder().decode(new Uint8Array([97])))
+テンプレート @@ タグつきテンプレート @@ function tag(s: TemplateStringsArray, ...v: unknown[]) { return s.join('|') + ':' + v.join(',') }<NL>p(tag`A${1}B${'x'}C`, tag`plain`)
+テンプレート @@ タグつきテンプレートの同一性と this @@ const xs: TemplateStringsArray[] = []<NL>for (let i = 0; i < 2; i++) ((s: TemplateStringsArray) => xs.push(s))`x${i}`<NL>const o = { t(s: TemplateStringsArray, ...v: number[]) { return this === o && v[0] } }<NL>p(xs[0] === xs[1], o.t`${5}`, xs[0].raw.length)

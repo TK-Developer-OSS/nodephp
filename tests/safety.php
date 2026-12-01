@@ -87,7 +87,6 @@ foreach ([
     'var' => 'var x = 1',
     'decorator' => '@dec class A {}',
     'with' => 'with (Math) {}',
-    'tagged template' => 'const s = tag`x`',
     'BigInt' => 'const n = 10n',
     'export *' => 'export * from "./lib/util.ts"',
 ] as $name => $src) {

@@ -440,6 +440,7 @@ final class Builder
             'Index' => new IndexNode($this->expr($a['object']), $this->expr($a['index']), !empty($a['optional'])),
             'OptChain' => new OptChainNode($this->expr($a['expr'])),
             'Call' => $this->call($a),
+            'TaggedTemplate' => new TaggedTemplateNode(new CallNode($this->expr($a['tag']), [new TemplateStringsNode($a['quasis']), ...$this->exprs($a['exprs'])])),
             'New' => new NewNode($this->expr($a['callee']), $this->exprs($a['args'])),
             'SuperCall' => new SuperCallNode($this->exprs($a['args'])),
             'SuperMember' => new SuperMemberNode($a['name']),

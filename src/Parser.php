@@ -1385,7 +1385,15 @@ final class Parser
         for (;;) {
             $t = $this->t[$this->i];
             if ($t[0] === 'tpl' && !$t[3]) {
-                $this->err('tagged templates are not supported');
+                // タグつきテンプレート: tag`...${x}...`
+                if ($chain) {
+                    $this->err('tagged template cannot be used in an optional chain');
+                }
+                $tpl = $this->primary();
+                $quasis = $tpl['op'] === 'String' ? [$tpl['value']] : $tpl['quasis'];
+                $exprs = $tpl['op'] === 'String' ? [] : $tpl['exprs'];
+                $e = $this->n('TaggedTemplate', $t[2], ['tag' => $e, 'quasis' => $quasis, 'exprs' => $exprs]);
+                continue;
             }
             if ($t[0] !== 'p') {
                 break;

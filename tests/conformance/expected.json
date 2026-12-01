@@ -1,5 +1,5 @@
 {
-    "generated": "2026-12-01 09:23",
+    "generated": "2026-12-01 13:24",
     "node": "v22.23.3",
     "expected": {
         "41c143e01cd78d7953112273b0c6f0dd": "3 -3 12 3.5 2\n",
@@ -318,6 +318,8 @@
         "8446cda73f91920e70bf4d4d9e942fac": "\/p x y q=%E3%81%82\n",
         "485df2c7a97652d9bc7d51cd3ed8e26e": "aGVsbG8= hello\n",
         "96447d06eb9c4eda3d09809891e83284": "36 true\n",
-        "30f9ef6a6e0e62e48b691a4053898d36": "[227,129,130,97] a\n"
+        "30f9ef6a6e0e62e48b691a4053898d36": "[227,129,130,97] a\n",
+        "417d3c51dc5e37cfb7a0bd713fa36b24": "A|B|C:1,x plain:\n",
+        "6712bfc114b21a3672f3efebd1851146": "true 5 2\n"
     }
 }
