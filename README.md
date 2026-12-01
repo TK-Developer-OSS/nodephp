@@ -147,6 +147,13 @@ tests/             差分テスト・安全性テスト・適合テスト・DB �
 
 開発中です。CMS「sitepress」の実行基盤として作っています。
 
+sitepress でまだ使っていない機能は、作ってありますが確認が薄い状態です。
+
+- **MySQL・PostgreSQL。** 接続・SQL の組み立て・`db push` は作ってありますが、動作確認は sqlite でだけ行っています。
+- **BigInt・Decimal。** 大きい数の計算は、BCMath があれば使い、無ければ純粋な PHP で行います(BCMath は必須ではありません)。BigInt のビット演算は 64 ビットまでです。`Decimal` のメソッドは一部だけです。
+- **`@prisma/client` の別名。** Prisma で書かれたコードを動かすための名前です。上の「まだ無いもの」が残っており、本物の Prisma と結果を比べるテストはこれからです。
+- **`fetch`。** まだありません(外へ HTTP で取りに行く処理は未対応)。
+
 ## ライセンス
 
 MIT License。詳しくは [LICENSE](LICENSE) を参照してください。
