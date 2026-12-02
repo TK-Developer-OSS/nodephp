@@ -115,6 +115,8 @@ export async function render() {
 - **`html`…``。** 値を自動でエスケープして、安全な HTML の値を作ります。安全な HTML の値は PHP 側だけが作れ、TypeScript からは書き換えられません。
 - **`defer(async 関数, 仮の表示)`。** 後から流して出力する部分です。`NodePHP\Web\Stream` がページの骨組みを先に送り、`defer` の部分は終わった順に同じレスポンスへ追記して差し替えます(React の Suspense と同じ考え方)。
 - **`region(名前, 中身)`。** 部分差し替えの単位です。`data-np-nav="名前"` を付けたリンク・GET のフォームは、ページ全体を読み直さずに、その region の中身だけを取り替えます。URL・戻るボタンはそのまま効き、マウスが乗った時点で先読みします。View Transitions API があれば切り替えをなめらかにします。ブラウザ側の処理は `.js` のファイルや URL を作らず、最初の region と一緒に流します。JS が動かなくても普通のリンクとして動きます。
+- **先読みの要求の見分け方。** 先読みには `X-NodePHP-Prefetch: 1` を付けます。サーバー側は `Stream::isPrefetch()` で見分け、状態を変える処理(セッションの書き込みなど)を拒めます。先読みが失敗しても、クリックのときに普通の要求で取り直します。
+- **`defer` の中の失敗は、その部分だけ。** TS のエラーでも、呼び出した PHP の関数の例外でも、その `defer` だけがエラーの表示になり、理由は `onError`(既定はログ)に渡します。
 
 ```php
 $engine->allowFetch(['https://api.example.com']);

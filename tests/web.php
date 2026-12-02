@@ -176,6 +176,23 @@ export const value = h
 TS, 'tamper.ts');
 $check('安全な HTML の値は書き換えられない', NodePHP\Web\Html::render($ex['value']) === '<p>x</p>', NodePHP\Web\Html::render($ex['value']));
 
+// defer の最初の部分(await の前)で PHP の例外が出ても、その defer だけを失敗にする
+[$e] = $load('page.ts', [$base]);
+$e->registerModule('probe', ['boom' => new LogicPHP\LogicChain\NativeFunction('boom', static function (): never {
+    throw new RuntimeException('php side');
+})]);
+$ex = $e->runSource(<<<'TS'
+import { html, defer } from 'nodephp:html'
+import { boom } from 'probe'
+export const page = html`${defer(() => boom(), html`a`)}|${defer(async () => html`<b>ok</b>`, html`b`)}`
+TS, 'boom.ts');
+$chunks = [];
+$errs = [];
+(new Stream(static function (string $x) use (&$chunks): void { $chunks[] = $x; }, null, static function (string $m) use (&$errs): void { $errs[] = $m; }, '<i>failed</i>'))->send($ex['page'], null, false);
+$out = implode('', $chunks);
+$check('defer の中の PHP の例外は、その部分だけの失敗にする', str_contains($out, '<template id="np-t-d1"><i>failed</i></template>') && str_contains($out, '<template id="np-t-d2"><b>ok</b></template>') && count($errs) === 1 && str_contains($errs[0], 'php side'), [$out, $errs]);
+$check('先読みの要求には印のヘッダーを付ける', str_contains(Stream::client(), "'X-NodePHP-Prefetch'"), '');
+
 // 最後に回す(打ち切った通信がテスト用サーバーに残るため)
 [$e, $ex] = $load('fetch.ts', $bases, ['maxRequests' => 2]);
 try {
