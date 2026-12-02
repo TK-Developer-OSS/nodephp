@@ -1211,10 +1211,14 @@ final class YieldNode extends Expr
     }
 }
 
-/** `import('./x.ts')`: モジュールを読み込み、Promise で返す。 */
+/**
+ * `import('./x.ts')`: モジュールを読み込み、Promise で返す。
+ * 相対パスは、この式を書いたファイル($file。組み立てるときに決まる)を基準にする。
+ * 実行中のファイル(Rt::$file)は await の後には別のファイルに変わっていることがあるので使わない。
+ */
 final class ImportCallNode extends Expr
 {
-    public function __construct(public Expr $arg)
+    public function __construct(public Expr $arg, public string $file = '')
     {
     }
 
@@ -1223,7 +1227,7 @@ final class ImportCallNode extends Expr
         $p = Async::newPromise();
         try {
             $o = new JsObject();
-            $o->p = Rt::import(Rt::toStr($this->arg->eval($e)), Rt::$file);
+            $o->p = Rt::import(Rt::toStr($this->arg->eval($e)), $this->file !== '' ? $this->file : Rt::$file);
             Async::settle($p, 1, $o);
         } catch (JsThrow $t) {
             Async::settle($p, 2, $t->value);

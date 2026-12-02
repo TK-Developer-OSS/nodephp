@@ -148,14 +148,14 @@ $result  = $engine->call($exports['handler'], ['arg']);      // async 関数な�
 ## テスト
 
 ```console
-$ php tests/conformance/cli.php     # 適合テスト: 319 項目を Node.js の出力と比べる
+$ php tests/conformance/cli.php     # 適合テスト: 320 項目を Node.js の出力と比べる
 $ php tests/run.php                 # 差分テスト: テスト用の .ts を Node.js と NodePHP で実行して比べる
 $ php tests/safety.php              # 安全性: 上限、ファイルの範囲、PHP 側へ届かないこと
 $ php tests/db.php                  # DB ドライバ: tests/db/*.ts を、db push した空の sqlite で実行する
 $ php tests/web.php                 # Web の部品: fetch(テスト用のサーバーを立てて本物の通信で)・html・defer・region・流して出力
 ```
 
-適合テストの合格率は **98.4%(314 / 319)** です。不合格は、上の「対応していないもの」に挙げた機能です。
+適合テストの合格率は **98.4%(315 / 320)** です。不合格は、上の「対応していないもの」に挙げた機能です。
 テストの正解を作るときだけ Node.js(22 以降)を使います(`php tests/conformance/gen.php`)。
 
 ## 構成

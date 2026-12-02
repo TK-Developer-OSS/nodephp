@@ -59,3 +59,10 @@ model Member {
   @@unique([group, code])
   @@map("members")
 }
+
+model Grant {
+  userId Int
+  perm   String
+  note   String?
+  @@id([userId, perm])
+}

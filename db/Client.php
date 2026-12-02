@@ -1380,7 +1380,7 @@ final class Client
             $params[] = $v;
         }
         $a = $this->nextAlias();
-        $extra = $where === null ? '' : ' AND ' . $this->q($t->fields[$t->id[0]]->column) . ' IN (SELECT ' . "{$a}." . $this->q($t->fields[$t->id[0]]->column) . ' FROM ' . $this->q($t->table) . " {$a} WHERE " . $this->where($t, $a, $where, $params) . ')';
+        $extra = $where === null ? '' : ' AND ' . $this->idIn($t, $a, $this->where($t, $a, $where, $params));
         $this->exec('UPDATE ' . $this->q($t->table) . " SET {$set} WHERE " . implode(' AND ', $w) . $extra, $params);
     }
 
@@ -1648,11 +1648,7 @@ final class Client
         }
         $a = $this->nextAlias();
         $w = $this->where($m, $a, $args['where'] ?? null, $params);
-        $sub = 'SELECT ' . "{$a}." . $this->q($m->fields[$m->id[0]]->column) . ' FROM ' . $this->q($m->table) . " {$a} WHERE {$w}";
-        if ($this->driver === 'mysql') {
-            $sub = "SELECT * FROM ({$sub}) {$a}x";
-        }
-        $n = $this->exec('UPDATE ' . $this->q($m->table) . ' SET ' . implode(', ', $set) . ' WHERE ' . $this->q($m->fields[$m->id[0]]->column) . " IN ({$sub})", $params)->rowCount();
+        $n = $this->exec('UPDATE ' . $this->q($m->table) . ' SET ' . implode(', ', $set) . ' WHERE ' . $this->idIn($m, $a, $w), $params)->rowCount();
         return ['count' => $n];
     }
 
@@ -1694,12 +1690,22 @@ final class Client
         $params = [];
         $a = $this->nextAlias();
         $w = $this->where($m, $a, $args['where'] ?? null, $params);
-        $sub = 'SELECT ' . "{$a}." . $this->q($m->fields[$m->id[0]]->column) . ' FROM ' . $this->q($m->table) . " {$a} WHERE {$w}";
+        $n = $this->exec('DELETE FROM ' . $this->q($m->table) . ' WHERE ' . $this->idIn($m, $a, $w), $params)->rowCount();
+        return ['count' => $n];
+    }
+
+    /**
+     * 「主キーが、条件に合う行の主キーのどれか」の SQL(updateMany・deleteMany で、別名つきの条件を使うため)。
+     * 複合主キー(@@id)は全部の列を行の値で比べる。1 列目だけで比べると、同じ 1 列目の行をまとめて巻き込む。
+     */
+    private function idIn(Model $m, string $a, string $w): string
+    {
+        $cols = array_map(fn($n) => $this->q($m->fields[$n]->column), $m->id);
+        $sub = 'SELECT ' . implode(', ', array_map(static fn($c) => "{$a}.{$c}", $cols)) . ' FROM ' . $this->q($m->table) . " {$a} WHERE {$w}";
         if ($this->driver === 'mysql') {
             $sub = "SELECT * FROM ({$sub}) {$a}x";
         }
-        $n = $this->exec('DELETE FROM ' . $this->q($m->table) . ' WHERE ' . $this->q($m->fields[$m->id[0]]->column) . " IN ({$sub})", $params)->rowCount();
-        return ['count' => $n];
+        return (count($cols) === 1 ? $cols[0] : '(' . implode(', ', $cols) . ')') . " IN ({$sub})";
     }
 
     // ------------------------------------------------------------------ 入口
