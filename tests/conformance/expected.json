@@ -1,5 +1,5 @@
 {
-    "generated": "2026-12-01 13:24",
+    "generated": "2026-12-03 01:19",
     "node": "v22.23.3",
     "expected": {
         "41c143e01cd78d7953112273b0c6f0dd": "3 -3 12 3.5 2\n",
@@ -215,6 +215,7 @@
         "02044ec232793bb145012b61bd6b80f9": "util loaded\nother:1 2\n",
         "d048c9b6762c0d5ec42e99db237de2a1": "1\n",
         "e6c40fcf4fe2da594f26b1d108b14786": "util loaded\n2\n",
+        "0e7603299b44b3c6d178915b9b252858": "util loaded\n2 3\n",
         "c8ab26583f31b0011cf20bb908d8992d": "7\n",
         "f7b6205d20ac6037efa58d69fb3f6d1d": "2 4\n",
         "dce2e678faf85507219aead97e4e550b": "2\n",

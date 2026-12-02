@@ -213,6 +213,7 @@
 モジュール @@ 別モジュール経由の共有状態 @@ import { fromOther } from "./lib/other.ts"; import { bump } from "./lib/util.ts"; p(fromOther, bump())
 モジュール @@ import type は消える @@ import type { Unused } from "./lib/util.ts"; const x: Unused = 1; p(x)
 モジュール @@ 動的 import() @@ const m = await import("./lib/util.ts"); p(m.plusOne(1))
+モジュール @@ await の後の動的 import() は書いたファイルが基準 @@ import { lazyPlusOne } from "./lib/lazy.ts"; p(await lazyPlusOne(1), await lazyPlusOne(2))
 モジュール @@ トップレベル await @@ export { }; const v = await (async () => 7)(); p(v)
 async @@ async 関数と await(直列) @@ async function f(x: number) { return x * 2 } async function main() { const a = await f(1); const b = await f(a); p(a, b) } main()
 async @@ async アロー関数 @@ const f = async (x: number) => x + 1; (async () => { p(await f(1)) })()

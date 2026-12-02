@@ -400,7 +400,7 @@ final class Builder
             'This' => new ThisNode(),
             'Await' => new AwaitNode($this->expr($a['arg'])),
             'Yield' => new YieldNode($a['arg'] === null ? null : $this->expr($a['arg']), !empty($a['delegate'])),
-            'ImportCall' => new ImportCallNode($this->expr($a['arg'])),
+            'ImportCall' => new ImportCallNode($this->expr($a['arg']), $this->file),
             'Array' => new ArrayNode(array_map(fn(?array $x) => $x === null ? null : $this->expr($x), $a['items'])),
             'Object' => $this->objectLiteral($a),
             'Spread' => new SpreadNode($this->expr($a['arg'])),
