@@ -26,6 +26,7 @@ use LogicPHP\LogicChain\Undef;
 final class Stream
 {
     public const REGION_HEADER = 'X-NodePHP-Region';
+    public const PREFETCH_HEADER = 'X-NodePHP-Prefetch';
 
     private \Closure $write;
     private \Closure $onError;
@@ -68,6 +69,16 @@ final class Stream
         }
     }
 
+    /**
+     * マウスが乗った時点の先読みの要求か(まだクリックされていない)。
+     * 先読みで状態を変えてはいけない処理(セッションの書き込みなど)は、これを見て拒む。
+     * 先読みが失敗しても、クリックのときに普通の要求で取り直す。
+     */
+    public static function isPrefetch(): bool
+    {
+        return ($_SERVER['HTTP_X_NODEPHP_PREFETCH'] ?? null) === '1';
+    }
+
     /** ブラウザが求めている region の名前(部分の要求でなければ null)。 */
     public static function requestedRegion(): ?string
     {
@@ -89,7 +100,7 @@ final class Stream
         $target = $region !== null ? self::find($safe->parts, $region) : null;
         if ($headers && !headers_sent()) {
             header('Content-Type: text/html; charset=UTF-8');
-            header('Vary: ' . self::REGION_HEADER, false);
+            header('Vary: ' . self::REGION_HEADER . ', ' . self::PREFETCH_HEADER, false);
         }
         if ($target !== null) {
             $this->sendRegion($target, $headers);
@@ -208,6 +219,10 @@ final class Stream
             $v = Async::callable($d->fn) ? Rt::call($d->fn, Undef::U, []) : $d->fn;
         } catch (JsThrow $t) {
             $this->done[] = [$id, 2, $t->value];
+            return;
+        } catch (\Throwable $e) {
+            // 呼び出し側(PHP)の例外も、ページ全体を壊さずにこの defer だけの失敗にする
+            $this->done[] = [$id, 2, get_class($e) . ': ' . $e->getMessage()];
             return;
         }
         $p = Async::resolved($v);
@@ -345,8 +360,10 @@ final class Stream
   }
 
   /** 取りに行く。onChunk(text) は届くたびに呼ぶ(累積した全文)。結果は { url, region, text, boundary }。 */
-  function load(url, region, onHead) {
-    return fetch(url, { headers: { 'X-NodePHP-Region': region }, credentials: 'same-origin' }).then(function (res) {
+  function load(url, region, onHead, pre) {
+    var h = { 'X-NodePHP-Region': region }
+    if (pre) h['X-NodePHP-Prefetch'] = '1'
+    return fetch(url, { headers: h, credentials: 'same-origin' }).then(function (res) {
       var got = res.headers.get(HEADER)
       var boundary = res.headers.get('X-NodePHP-Boundary') || ''
       var info = { url: res.url || url, region: got, ok: res.ok || res.status === 404, boundary: boundary, text: '' }
@@ -461,7 +478,7 @@ final class Stream
     var k = key(url, region)
     var hit = cache.get(k)
     if (hit && Date.now() - hit.at < TTL) return
-    remember(k, load(url, region, null))
+    remember(k, load(url, region, null, true))
   }
 
   function target(e) {
