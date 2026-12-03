@@ -195,6 +195,7 @@ function lcfirst(s: string): string {
 
 export class DB {
   #h: number
+  #txQueue: Promise<unknown> = Promise.resolve()
   constructor(options: ClientOptions = {}) {
     let url = options.datasourceUrl
     if (url === undefined && options.datasources) {
@@ -222,6 +223,16 @@ export class DB {
 
   /** 配列(まとめて 1 つのトランザクション)か、関数(対話的なトランザクション)。 */
   $transaction(arg: any, _options?: unknown): Promise<any> {
+    if (!Array.isArray(arg) && typeof arg !== 'function') {
+      return Promise.reject(new PrismaClientValidationError('$transaction expects an array or a function', { clientVersion: CLIENT_VERSION }))
+    }
+    // 1 つの接続で動くので、トランザクションは 1 つずつ順に動かす(並行させると入れ子のセーブポイントになり、片方の取り消しがもう片方を巻き込む)
+    const run = this.#txQueue.then(() => this.#runTransaction(arg))
+    this.#txQueue = run.then(() => undefined, () => undefined)
+    return run
+  }
+
+  #runTransaction(arg: any): Promise<any> {
     const h = this.#h
     if (Array.isArray(arg)) {
       return (async () => {
@@ -236,9 +247,6 @@ export class DB {
           throw e
         }
       })()
-    }
-    if (typeof arg !== 'function') {
-      return Promise.reject(new PrismaClientValidationError('$transaction expects an array or a function', { clientVersion: CLIENT_VERSION }))
     }
     return (async () => {
       native.tx(h, 'begin')
