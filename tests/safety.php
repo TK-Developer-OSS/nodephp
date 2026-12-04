@@ -143,6 +143,12 @@ $check('作っておいた区間をつないでも止まる', outcome($root, 'co
 $check('つなぐと包むを交互にしても止まる', outcome($root, 'let top: any = { next: null }; let t = top; for (let r = 0; r < 300; r++) { const s: any = { next: null }; let u = s; for (let i = 1; i < 50; i++) { u.next = { next: null }; u = u.next } t.next = s; t = u; for (let i = 0; i < 50; i++) top = { next: top } }'), 'throw:RangeError');
 $check('クラスのコンストラクタ引数でも止まる', outcome($root, 'class C { constructor(public next: any) {} } let c: any = null; for (let i = 0; i < 200; i++) c = new C(c)'), 'throw:RangeError');
 $check('Map に入れても止まる', outcome($root, 'let m: any = new Map(); for (let i = 0; i < 200; i++) { const n = new Map(); n.set("x", m); m = n }'), 'throw:RangeError');
+$check('関数呼び出し 128 段は通る', outcome($root, 'const f = (n: number): number => n <= 1 ? 1 : 1 + f(n - 1); f(128)'), 'ok');
+$check('関数呼び出し 129 段は RangeError', outcome($root, 'const f = (n: number): number => n <= 1 ? 1 : 1 + f(n - 1); f(129)'), 'throw:RangeError: Maximum call stack size exceeded');
+$check('関数呼び出し 1000 段も RangeError', outcome($root, 'const f = (n: number): number => n <= 1 ? 1 : 1 + f(n - 1); f(1000)'), 'throw:RangeError: Maximum call stack size exceeded');
+$check('async の呼び出し 128 段は通る', outcome($root, 'export {}; async function g(n: number): Promise<number> { return n <= 1 ? 1 : 1 + await g(n - 1) } await g(128)'), 'ok');
+$check('async の呼び出し 129 段は RangeError', outcome($root, 'export {}; async function g(n: number): Promise<number> { return n <= 1 ? 1 : 1 + await g(n - 1) } await g(129)'), 'throw:RangeError');
+$check('コンストラクタの中の new 129 段は RangeError', outcome($root, 'class A { constructor(n: number) { if (n > 1) new A(n - 1) } } new A(129)'), 'throw:RangeError');
 $check('JSON.parse は 128 段まで通る', outcome($root, 'JSON.parse("[".repeat(128) + "]".repeat(128))'), 'ok');
 $check('JSON.parse の 129 段は RangeError', outcome($root, 'JSON.parse("[".repeat(129) + "]".repeat(129))'), 'throw:RangeError: Maximum data nesting depth');
 $check('親への参照(循環)は深さに数えない', outcome($root, 'type N = { p: any, c: any[] }; const r: N = { p: null, c: [] }; function g(p: N, d: number) { for (let i = 0; i < 3; i++) { const c: N = { p: null, c: [] }; c.p = p; p.c.push(c); if (d < 6) g(c, d + 1) } } g(r, 0); const w: any = { k: [] }; for (let i = 0; i < 2000; i++) w.k.push({ up: w }); const s: any = {}; for (let i = 0; i < 300; i++) s.self = s'), 'ok');
