@@ -129,10 +129,21 @@ $check('終わらない setInterval', outcome($root, 'setInterval(() => {}, 1)',
 $check('終わらない async の再帰', outcome($root, 'async function f(): Promise<void> { await null; return f() } f()', $small), 'limit');
 $check('無限ジェネレーターのスプレッド', outcome($root, 'function* g() { while (true) yield 1 } const a = [...g()]', $small), 'limit');
 $check('決着待ちの Promise を作り続ける', outcome($root, 'const keep: any[] = []; for (let i = 0; i < 100000; i++) keep.push(new Promise(() => {}))'), 'limit');
-// 深さ 5 万を超える入れ子のデータは、PHP が破棄するときにプロセスごと落ちる(PHP 自体の制約。NODEPHP.md 参照)。
-// ここでは、通常の範囲の深さなら問題ないことだけを確かめる。
-$check('深さ 2 万の連結リスト', outcome($root, 'let l: any = null; for (let i = 0; i < 20000; i++) l = { next: l }'), 'ok');
-$check('深さ 2 万の入れ子配列', outcome($root, 'let a: any = []; for (let i = 0; i < 20000; i++) a = [a]'), 'ok');
+// データの入れ子は 128 段まで。PHP は入れ子の破棄を C の再帰で行い、深すぎると(async の中なら 1 万数千段で)プロセスごと落ちるため。
+$wrap = static fn(int $n): string => "let l: any = null; for (let i = 0; i < {$n}; i++) l = { next: l }";
+$append = static fn(int $n): string => "const h: any = { next: null }; let t = h; for (let i = 1; i < {$n}; i++) { t.next = { next: null }; t = t.next }";
+$check('入れ子 128 段は通る(外側に包む)', outcome($root, $wrap(128)), 'ok');
+$check('入れ子 129 段は RangeError(外側に包む)', outcome($root, $wrap(129)), 'throw:RangeError: Maximum data nesting depth');
+$check('入れ子 128 段は通る(末尾に足す)', outcome($root, $append(128)), 'ok');
+$check('入れ子 129 段は RangeError(末尾に足す)', outcome($root, $append(129)), 'throw:RangeError');
+$check('入れ子 129 段は RangeError(配列)', outcome($root, 'let a: any = []; for (let i = 1; i < 129; i++) a = [a]'), 'throw:RangeError');
+$check('深さ 2 万の連結リストは RangeError', outcome($root, $wrap(20000)), 'throw:RangeError');
+$check('async の中の深い入れ子も落ちずに RangeError', outcome($root, 'export {}; async function f() { ' . $wrap(20000) . ' } await f()'), 'throw:RangeError');
+$check('作っておいた区間をつないでも止まる', outcome($root, 'const h: any = { next: null }; let t = h; for (let r = 0; r < 300; r++) { const s: any = { next: null }; let u = s; for (let i = 1; i < 100; i++) { u.next = { next: null }; u = u.next } t.next = s; t = u }'), 'throw:RangeError');
+$check('つなぐと包むを交互にしても止まる', outcome($root, 'let top: any = { next: null }; let t = top; for (let r = 0; r < 300; r++) { const s: any = { next: null }; let u = s; for (let i = 1; i < 50; i++) { u.next = { next: null }; u = u.next } t.next = s; t = u; for (let i = 0; i < 50; i++) top = { next: top } }'), 'throw:RangeError');
+$check('クラスのコンストラクタ引数でも止まる', outcome($root, 'class C { constructor(public next: any) {} } let c: any = null; for (let i = 0; i < 200; i++) c = new C(c)'), 'throw:RangeError');
+$check('Map に入れても止まる', outcome($root, 'let m: any = new Map(); for (let i = 0; i < 200; i++) { const n = new Map(); n.set("x", m); m = n }'), 'throw:RangeError');
+$check('親への参照(循環)は深さに数えない', outcome($root, 'type N = { p: any, c: any[] }; const r: N = { p: null, c: [] }; function g(p: N, d: number) { for (let i = 0; i < 3; i++) { const c: N = { p: null, c: [] }; c.p = p; p.c.push(c); if (d < 6) g(c, d + 1) } } g(r, 0); const w: any = { k: [] }; for (let i = 0; i < 2000; i++) w.k.push({ up: w }); const s: any = {}; for (let i = 0; i < 300; i++) s.self = s'), 'ok');
 $check('決着しない Promise の await', outcome($root, 'export {}; await new Promise(() => {})'), 'throw:Error: await');
 $check('タイマーの登録しすぎ', outcome($root, 'for (let i = 0; i < 20000; i++) setTimeout(() => {}, 1)'), 'limit');
 $check('受け取られない reject は表に出る', outcome($root, 'Promise.reject(new Error("lost"))'), 'throw:Error: lost');

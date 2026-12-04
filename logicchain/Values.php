@@ -59,7 +59,181 @@ final class Accessor
     }
 }
 
-final class JsArray
+/**
+ * オブジェクトと配列の共通の親。データの入れ子を 128 段で止める(PHP は入れ子の破棄を C の再帰で行うので、深すぎると落ちる)。
+ * d: 1 なら中に箱を持たない(葉)。2 なら持つ。 t: 根からの深さ(根は 0)。
+ * 葉を入れるときは t を 1 つ足すだけ。中身のある箱を入れるとき(包む・つなぐ)は、その下を実際にたどって t を直す。
+ */
+abstract class Box
+{
+    public const MAX_DEPTH = 128;
+    /** 1 なら中に箱を持たない(葉)。2 は持つ、または分からない(組み込み関数が作った箱など) */
+    public int $d = 2;
+    /** 根からの深さ(根は 0)。増えるだけ */
+    public int $t = 0;
+    /** たどった印(たどっている途中は負) */
+    public int $w = 0;
+    /** たどる前の t(取り消し用) */
+    public int $o = 0;
+
+    private static int $ep = 0;
+    private static ?Box $target = null;
+    private static bool $back = false;
+    private static bool $over = false;
+
+    /** 値 $v を箱 $o に入れる前に呼ぶ(よく通る場所では同じ処理を直に書いている)。 */
+    public static function put(Box $o, mixed $v): void
+    {
+        if ($v instanceof Box) {
+            if ($v->d === 1 && $v !== $o) {
+                if ($v->t <= $o->t) {
+                    if ($o->t >= self::MAX_DEPTH - 1) {
+                        throw Depth::over();
+                    }
+                    $v->t = $o->t + 1;
+                }
+                $o->d = 2;
+            } else {
+                self::join($o, $v);
+            }
+        }
+    }
+
+    /**
+     * 中身のある箱 $v を $o に入れる(包む・つなぐ)。$v の下をたどって深さを直し、128 段を超えるなら止める。
+     * $v から $o にたどり着くなら循環(親への参照など)で、入れ子は深くならないので数えない。
+     */
+    public static function join(Box $o, Box $v): void
+    {
+        $o->d = 2;
+        $dep = $o->t + 1;
+        if ($v->t >= $dep || $v === $o) {
+            return;
+        }
+        // よくある形: 中身が葉だけの箱(循環はありえない)。たどらずにその場で直す
+        $kids = $v instanceof JsObject ? $v->p : $v->a;
+        $flat = !($v instanceof JsObject && $v->in !== null);
+        if ($flat) {
+            foreach ($kids as $c) {
+                if ($c instanceof Box && $c->d !== 1) {
+                    $flat = false;
+                    break;
+                }
+            }
+        }
+        if ($flat) {
+            if ($dep >= self::MAX_DEPTH - 1) {
+                throw Depth::over();
+            }
+            $v->t = $dep++;
+            foreach ($kids as $c) {
+                if ($c instanceof Box && $c->t < $dep) {
+                    $c->t = $dep;
+                }
+            }
+            return;
+        }
+        $ep = ++self::$ep;
+        $o->w = -$ep;
+        self::$target = $o;
+        self::$back = self::$over = false;
+        self::walk($v, $dep, $ep);
+        $o->w = 0;
+        self::$target = null;
+        if (self::$back || self::$over) {
+            self::undo($v, $ep);
+            if (!self::$back) {
+                throw Depth::over();
+            }
+        }
+    }
+
+    private static function walk(Box $x, int $dep, int $ep): void
+    {
+        if ($x->w === -$ep) {
+            if ($x === self::$target) {
+                self::$back = true;
+            }
+            return;
+        }
+        if ($x->t >= $dep) {
+            return;
+        }
+        if ($dep >= self::MAX_DEPTH) {
+            self::$over = true;
+            if ($dep > 4 * self::MAX_DEPTH) {
+                return;
+            }
+        }
+        if ($x->w !== $ep) {
+            $x->o = $x->t;
+        }
+        $x->t = $dep;
+        if ($x->d === 1) {
+            $x->w = $ep;
+            return;
+        }
+        $x->w = -$ep;
+        $dep++;
+        if ($x instanceof JsObject) {
+            foreach ($x->p as $c) {
+                if ($c instanceof Box) {
+                    self::walk($c, $dep, $ep);
+                }
+            }
+            if (is_array($x->in)) {
+                foreach ($x->in as $c) {
+                    if ($c instanceof Box) {
+                        self::walk($c, $dep, $ep);
+                    } elseif (is_array($c)) {
+                        foreach ($c as $cc) {
+                            if ($cc instanceof Box) {
+                                self::walk($cc, $dep, $ep);
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            foreach ($x->a as $c) {
+                if ($c instanceof Box) {
+                    self::walk($c, $dep, $ep);
+                }
+            }
+        }
+        $x->w = $ep;
+    }
+
+    /** 循環か上限超えのとき、たどって変えた t を元に戻す */
+    private static function undo(Box $x, int $ep): void
+    {
+        if ($x->w !== $ep) {
+            return;
+        }
+        $x->w = 0;
+        $x->t = $x->o;
+        foreach (($x instanceof JsObject ? $x->p : $x->a) as $c) {
+            if ($c instanceof Box) {
+                self::undo($c, $ep);
+            }
+        }
+        if ($x instanceof JsObject && is_array($x->in)) {
+            foreach ($x->in as $c) {
+                if ($c instanceof Box) {
+                    self::undo($c, $ep);
+                } elseif (is_array($c)) {
+                    foreach ($c as $cc) {
+                        if ($cc instanceof Box) {
+                            self::undo($cc, $ep);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+final class JsArray extends Box
 {
     /** @var array<string,mixed> 添字以外のプロパティ(正規表現の一致結果の index など) */
     public array $x = [];
@@ -70,7 +244,7 @@ final class JsArray
     }
 }
 
-final class JsObject
+final class JsObject extends Box
 {
     /** @var array<string|int,mixed> プロパティ */
     public array $p = [];
@@ -176,6 +350,15 @@ final class LimitError extends \RuntimeException
 /** 省略可能チェーン `a?.b` が null/undefined で打ち切られたことを伝える。 */
 final class OptShort extends \Exception
 {
+}
+
+/** データの入れ子が深すぎるときの例外。 */
+final class Depth
+{
+    public static function over(): JsThrow
+    {
+        return Rt::err('RangeError', 'Maximum data nesting depth exceeded');
+    }
 }
 
 /** 変数スコープ。 */
