@@ -143,6 +143,8 @@ $check('作っておいた区間をつないでも止まる', outcome($root, 'co
 $check('つなぐと包むを交互にしても止まる', outcome($root, 'let top: any = { next: null }; let t = top; for (let r = 0; r < 300; r++) { const s: any = { next: null }; let u = s; for (let i = 1; i < 50; i++) { u.next = { next: null }; u = u.next } t.next = s; t = u; for (let i = 0; i < 50; i++) top = { next: top } }'), 'throw:RangeError');
 $check('クラスのコンストラクタ引数でも止まる', outcome($root, 'class C { constructor(public next: any) {} } let c: any = null; for (let i = 0; i < 200; i++) c = new C(c)'), 'throw:RangeError');
 $check('Map に入れても止まる', outcome($root, 'let m: any = new Map(); for (let i = 0; i < 200; i++) { const n = new Map(); n.set("x", m); m = n }'), 'throw:RangeError');
+$check('JSON.parse は 128 段まで通る', outcome($root, 'JSON.parse("[".repeat(128) + "]".repeat(128))'), 'ok');
+$check('JSON.parse の 129 段は RangeError', outcome($root, 'JSON.parse("[".repeat(129) + "]".repeat(129))'), 'throw:RangeError: Maximum data nesting depth');
 $check('親への参照(循環)は深さに数えない', outcome($root, 'type N = { p: any, c: any[] }; const r: N = { p: null, c: [] }; function g(p: N, d: number) { for (let i = 0; i < 3; i++) { const c: N = { p: null, c: [] }; c.p = p; p.c.push(c); if (d < 6) g(c, d + 1) } } g(r, 0); const w: any = { k: [] }; for (let i = 0; i < 2000; i++) w.k.push({ up: w }); const s: any = {}; for (let i = 0; i < 300; i++) s.self = s'), 'ok');
 $check('決着しない Promise の await', outcome($root, 'export {}; await new Promise(() => {})'), 'throw:Error: await');
 $check('タイマーの登録しすぎ', outcome($root, 'for (let i = 0; i < 20000; i++) setTimeout(() => {}, 1)'), 'limit');
