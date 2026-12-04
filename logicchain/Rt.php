@@ -19,7 +19,7 @@ final class Rt
     public static int $steps = 0;
     public static int $maxSteps = 20000000;
     public static int $depth = 0;
-    public static int $maxDepth = 400;
+    public static int $maxDepth = 128;
     public static int $line = 0;
     public static string $file = '';
     public static ?Env $global = null;
