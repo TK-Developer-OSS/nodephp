@@ -137,6 +137,9 @@ $check('入れ子 129 段は RangeError(外側に包む)', outcome($root, $wrap(
 $check('入れ子 128 段は通る(末尾に足す)', outcome($root, $append(128)), 'ok');
 $check('入れ子 129 段は RangeError(末尾に足す)', outcome($root, $append(129)), 'throw:RangeError');
 $check('入れ子 129 段は RangeError(配列)', outcome($root, 'let a: any = []; for (let i = 1; i < 129; i++) a = [a]'), 'throw:RangeError');
+$check('入れ子 1000 段も RangeError(末尾に足す)', outcome($root, $append(1000)), 'throw:RangeError: Maximum data nesting depth');
+$check('入れ子 1000 段も RangeError(配列)', outcome($root, 'let a: any = []; for (let i = 1; i < 1000; i++) a = [a]'), 'throw:RangeError: Maximum data nesting depth');
+$check('JSON.parse の 1000 段も RangeError', outcome($root, 'JSON.parse("[".repeat(1000) + "]".repeat(1000))'), 'throw:RangeError: Maximum data nesting depth');
 $check('深さ 2 万の連結リストは RangeError', outcome($root, $wrap(20000)), 'throw:RangeError');
 $check('async の中の深い入れ子も落ちずに RangeError', outcome($root, 'export {}; async function f() { ' . $wrap(20000) . ' } await f()'), 'throw:RangeError');
 $check('作っておいた区間をつないでも止まる', outcome($root, 'const h: any = { next: null }; let t = h; for (let r = 0; r < 300; r++) { const s: any = { next: null }; let u = s; for (let i = 1; i < 100; i++) { u.next = { next: null }; u = u.next } t.next = s; t = u }'), 'throw:RangeError');
