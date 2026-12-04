@@ -947,8 +947,12 @@ final class Json
     public static function parse(string $s): mixed
     {
         try {
-            $v = json_decode($s, false, 256, JSON_THROW_ON_ERROR);
+            // データの入れ子の上限(128 段)にそろえる。json_decode の深さは 1 つ多く数える
+            $v = json_decode($s, false, Box::MAX_DEPTH + 1, JSON_THROW_ON_ERROR);
         } catch (\JsonException $e) {
+            if ($e->getCode() === JSON_ERROR_DEPTH) {
+                throw Depth::over();
+            }
             throw Rt::err('SyntaxError', 'JSON.parse: ' . $e->getMessage());
         }
         return self::convert($v);
