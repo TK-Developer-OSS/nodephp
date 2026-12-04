@@ -258,18 +258,39 @@ final class ArrayNode extends Expr
     public function eval(Env $e): mixed
     {
         $out = [];
+        $d = 1;
+        $deep = null;
         foreach ($this->items as $n) {
             if ($n === null) {
                 $out[] = Undef::U;
             } elseif ($n instanceof SpreadNode) {
                 foreach (Rt::iterate($n->arg->eval($e)) as $x) {
                     $out[] = $x;
+                    if ($x instanceof Box) {
+                        $d = 2;
+                        $deep[] = $x;
+                    }
                 }
             } else {
-                $out[] = $n->eval($e);
+                $out[] = $x = $n->eval($e);
+                if ($x instanceof Box) {
+                    $d = 2;
+                    if ($x->d !== 1) {
+                        $deep[] = $x;
+                    } elseif ($x->t < 1) {
+                        $x->t = 1;
+                    }
+                }
             }
         }
-        return new JsArray($out);
+        $arr = new JsArray($out);
+        $arr->d = $d;
+        if ($deep !== null) {
+            foreach ($deep as $x) {
+                Box::join($arr, $x);
+            }
+        }
+        return $arr;
     }
 }
 
@@ -286,20 +307,21 @@ final class ObjectNode extends Expr
     public function eval(Env $e): mixed
     {
         $o = new JsObject();
+        $o->d = 1;
         foreach ($this->props as [$kind, $key, $computed, $value]) {
             if ($kind === 1) {
                 $src = $value->eval($e);
                 if ($src instanceof JsObject) {
                     foreach ($src->p as $k => $x) {
-                        $o->p[$k] = $x instanceof Accessor ? Rt::get($src, $k) : $x;
+                        Box::put($o, $o->p[$k] = $x instanceof Accessor ? Rt::get($src, $k) : $x);
                     }
                 } elseif ($src instanceof JsArray) {
                     foreach ($src->a as $k => $x) {
-                        $o->p[$k] = $x;
+                        Box::put($o, $o->p[$k] = $x);
                     }
                 } elseif (is_string($src)) {
                     foreach (Rt::iterate($src) as $k => $x) {
-                        $o->p[$k] = $x;
+                        Box::put($o, $o->p[$k] = $x);
                     }
                 }
                 continue;
@@ -308,7 +330,20 @@ final class ObjectNode extends Expr
                 $key = Rt::toKey($computed->eval($e));
             }
             if ($kind === 0) {
-                $o->p[$key] = $value->eval($e);
+                $o->p[$key] = $x = $value->eval($e);
+                if ($x instanceof Box) {
+                    if ($x->d === 1 && $x !== $o) {
+                        if ($x->t <= $o->t) {
+                            if ($o->t >= Box::MAX_DEPTH - 1) {
+                                throw Depth::over();
+                            }
+                            $x->t = $o->t + 1;
+                        }
+                        $o->d = 2;
+                    } else {
+                        Box::join($o, $x);
+                    }
+                }
                 continue;
             }
             $acc = ($o->p[$key] ?? null) instanceof Accessor ? $o->p[$key] : ($o->p[$key] = new Accessor());
@@ -1143,7 +1178,7 @@ final class SuperCallNode extends Expr
         Rt::init($home->parent, $this_, Node::evalArgs($this->args, $e));
         if ($home->ctor !== null) {
             foreach ($home->ctor->node->props as $name) {
-                $this_->p[$name] = $e->get($name);
+                Box::put($this_, $this_->p[$name] = $e->get($name));
             }
         }
         Rt::initFields($home, $this_);

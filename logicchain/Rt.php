@@ -869,6 +869,19 @@ final class Rt
                     }
                 }
             }
+            if ($v instanceof Box) {
+                if ($v->d === 1 && $v !== $o) {
+                    if ($v->t <= $o->t) {
+                        if ($o->t >= Box::MAX_DEPTH - 1) {
+                            throw Depth::over();
+                        }
+                        $v->t = $o->t + 1;
+                    }
+                    $o->d = 2;
+                } else {
+                    Box::join($o, $v);
+                }
+            }
             $isNew = is_int($k) && !isset($o->p[$k]) && !array_key_exists($k, $o->p);
             $o->p[$k] = $v;
             if ($isNew && count($o->p) > 1) {
@@ -882,6 +895,19 @@ final class Rt
             }
             if (is_int($k) && $k >= 0) {
                 $n = count($o->a);
+                if ($v instanceof Box) {
+                    if ($v->d === 1 && $v !== $o) {
+                        if ($v->t <= $o->t) {
+                            if ($o->t >= Box::MAX_DEPTH - 1) {
+                                throw Depth::over();
+                            }
+                            $v->t = $o->t + 1;
+                        }
+                        $o->d = 2;
+                    } else {
+                        Box::join($o, $v);
+                    }
+                }
                 if ($k < $n) {
                     $o->a[$k] = $v;
                 } else {
@@ -1127,7 +1153,7 @@ final class Rt
             if ($home !== null && $home->ctor === $f && $home->parent === null && $this_ instanceof JsObject) {
                 // 基底クラスのコンストラクタ: 引数プロパティ、フィールド初期化、本体の順
                 foreach ($n->props as $name) {
-                    $this_->p[$name] = $env->v[$name];
+                    Box::put($this_, $this_->p[$name] = $env->v[$name]);
                 }
                 self::initFields($home, $this_);
             }
@@ -1229,7 +1255,7 @@ final class Rt
             if ($keyExpr !== null) {
                 $key = self::toKey($keyExpr->eval($env));
             }
-            $o->p[$key] = $init === null ? Undef::U : $init->eval($env);
+            Box::put($o, $o->p[$key] = $init === null ? Undef::U : $init->eval($env));
         }
     }
 

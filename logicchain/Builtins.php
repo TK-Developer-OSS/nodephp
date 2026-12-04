@@ -426,8 +426,10 @@ final class Builtins
                 if (!isset($t->in['k'][$h]) && count($t->in['k']) >= Rt::MAX_ARRAY) {
                     throw new LimitError('map too large');
                 }
+                Box::put($t, $key);
+                Box::put($t, $v = Rt::arg($a, 1));
                 $t->in['k'][$h] = $key;
-                $t->in['v'][$h] = Rt::arg($a, 1);
+                $t->in['v'][$h] = $v;
                 return $t;
             }),
             'has' => self::fn('has', static fn(array $a, JsObject $t) => array_key_exists(self::hash(Rt::arg($a, 0)), $t->in['k'])),
@@ -472,6 +474,7 @@ final class Builtins
                 if (count($t->in) >= Rt::MAX_ARRAY) {
                     throw new LimitError('set too large');
                 }
+                Box::put($t, $x);
                 $t->in[self::hash($x)] = $x;
                 return $t;
             }),
@@ -1276,6 +1279,19 @@ final class ArrayMethods
                     throw new LimitError('array too long');
                 }
                 foreach ($a as $x) {
+                    if ($x instanceof Box) {
+                        if ($x->d === 1 && $x !== $arr) {
+                            if ($x->t <= $arr->t) {
+                                if ($arr->t >= Box::MAX_DEPTH - 1) {
+                                    throw Depth::over();
+                                }
+                                $x->t = $arr->t + 1;
+                            }
+                            $arr->d = 2;
+                        } else {
+                            Box::join($arr, $x);
+                        }
+                    }
                     $arr->a[] = $x;
                 }
                 return count($arr->a);
@@ -1286,6 +1302,9 @@ final class ArrayMethods
             case 'unshift':
                 if (count($arr->a) + count($a) > Rt::MAX_ARRAY) {
                     throw new LimitError('array too long');
+                }
+                foreach ($a as $x) {
+                    Box::put($arr, $x);
                 }
                 array_unshift($arr->a, ...$a);
                 return count($arr->a);
@@ -1298,7 +1317,11 @@ final class ArrayMethods
                 $len = count($arr->a);
                 $from = self::rel($a0, $len, 0);
                 $n = count($a) < 2 ? ($a ? $len - $from : 0) : max(0, min($len - $from, (int)Rt::toNum($a1)));
-                return new JsArray(array_splice($arr->a, $from, $n, array_slice($a, 2)));
+                $ins = array_slice($a, 2);
+                foreach ($ins as $x) {
+                    Box::put($arr, $x);
+                }
+                return new JsArray(array_splice($arr->a, $from, $n, $ins));
             case 'concat':
                 $out = $arr->a;
                 foreach ($a as $x) {
@@ -1439,6 +1462,7 @@ final class ArrayMethods
                 }
                 return new JsArray($out);
             case 'fill':
+                Box::put($arr, $a0);
                 $len = count($arr->a);
                 for ($i = self::rel($a1, $len, 0), $to = self::rel(Rt::arg($a, 2), $len, $len); $i < $to; $i++) {
                     $arr->a[$i] = $a0;

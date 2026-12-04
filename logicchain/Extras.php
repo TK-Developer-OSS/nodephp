@@ -41,6 +41,7 @@ final class Extras
             $o->p[$k] = Async::callable($get) || Async::callable($set)
                 ? new Accessor(Async::callable($get) ? $get : null, Async::callable($set) ? $set : null)
                 : ($d->p['value'] ?? Undef::U);
+            Box::put($o, $o->p[$k]);
             if (Rt::truthy($d->p['enumerable'] ?? false)) {
                 unset($o->hid[$k]);
             } else {
