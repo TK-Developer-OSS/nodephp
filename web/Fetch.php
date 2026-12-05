@@ -183,11 +183,53 @@ final class Fetch implements IoSource
             throw Rt::err('TypeError', "fetch: cannot resolve {$host}");
         }
         foreach ($ips as $ip) {
-            if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            if (self::internal($ip)) {
                 throw Rt::err('TypeError', "fetch: {$host} resolves to an internal address (allow the origin explicitly to call it)");
             }
         }
         return filter_var($host, FILTER_VALIDATE_IP) ? [] : ["{$host}:{$port}:{$ips[0]}"];
+    }
+
+    /**
+     * 内部のアドレス(外から呼ばせてはいけない相手)か。PHP の検査(私用・予約の範囲)に加えて、
+     * IPv4 を IPv6 の形で書いたもの(::ffff:a.b.c.d・::a.b.c.d・64:ff9b::/96・6to4・Teredo など)は中の IPv4 を取り出して同じ検査にかけ、
+     * 100.64.0.0/10(CGNAT)・192.0.0.0/24・198.18.0.0/15・マルチキャストも内部として断る。
+     */
+    public static function internal(string $ip): bool
+    {
+        $b = @inet_pton($ip);
+        if ($b === false) {
+            return true;
+        }
+        if (strlen($b) === 16) {
+            $v4 = null;
+            $z10 = str_repeat("\0", 10);
+            if (str_starts_with($b, $z10 . "\xff\xff") || str_starts_with($b, str_repeat("\0", 12))) {
+                $v4 = substr($b, 12);                       // ::ffff:a.b.c.d(対応付け)・::a.b.c.d(互換)
+            } elseif (str_starts_with($b, "\0\0\0\0\0\0\0\0\xff\xff\0\0")) {
+                $v4 = substr($b, 12);                       // ::ffff:0:a.b.c.d(SIIT)
+            } elseif (str_starts_with($b, "\x00\x64\xff\x9b")) {
+                return true;                                // 64:ff9b::/96・64:ff9b:1::/48(NAT64。中身によらず断る)
+            } elseif (str_starts_with($b, "\x20\x02")) {
+                $v4 = substr($b, 2, 4);                     // 2002::/16(6to4)
+            } elseif (str_starts_with($b, "\x20\x01\x00\x00")) {
+                return true;                                // 2001::/32(Teredo。廃れた仕組みなので断る)
+            } elseif (ord($b[0]) === 0xff) {
+                return true;                                // マルチキャスト
+            }
+            if ($v4 !== null) {
+                return self::internal((string)inet_ntop($v4));
+            }
+        } else {
+            $n = unpack('N', $b)[1];
+            if (($n & 0xFFC00000) === 0x64400000           // 100.64.0.0/10
+                || ($n & 0xFFFFFF00) === 0xC0000000         // 192.0.0.0/24
+                || ($n & 0xFFFE0000) === 0xC6120000         // 198.18.0.0/15
+                || ($n & 0xF0000000) === 0xE0000000) {      // 224.0.0.0/4
+                return true;
+            }
+        }
+        return !filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
     }
 
     // ------------------------------------------------------------ 実行
