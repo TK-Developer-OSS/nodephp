@@ -18,6 +18,12 @@ check('値は SQL にならない', await db.user.count({ where: { email: "' OR 
 check('LIKE の値も SQL にならない', await db.user.count({ where: { email: { contains: "' OR '1'='1" } } }), 0)
 await throws('型の違う値は拒否(文字列に数値)', () => db.user.findMany({ where: { email: 1 as any } }), kind, 'validation')
 await throws('enum に無い値は拒否', () => db.user.create({ data: { email: 'q', role: 'ROOT' as any } }), kind, 'validation')
+// 値の変換中の throw(PHP 8.3.6 では、変換に first-class callable を渡していると PHP ごと落ちた)
+const nanErr = (e: any) => String(e?.message).includes('NaN or Infinity')
+await throws('where に NaN', () => db.user.deleteMany({ where: { id: NaN } }), nanErr, true)
+await throws('where に Infinity', () => db.user.findMany({ where: { id: { gt: Infinity } } }), nanErr, true)
+await throws('data に NaN', () => db.user.create({ data: { email: 'n', name: 'x', age: NaN } as any }), nanErr, true)
+await throws('関数の値は拒否', () => db.user.findMany({ where: { id: (() => 1) as any } }), (e) => e instanceof Error, true)
 check('表は無事', await db.user.count(), 1)
 
 // 生の SQL

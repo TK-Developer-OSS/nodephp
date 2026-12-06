@@ -48,7 +48,8 @@ final class Native
                     throw DbError::validation('run: bad arguments');
                 }
                 $raw = Rt::arg($a, 3);
-                $args = $raw === Undef::U || $raw === null ? [] : self::values(Bridge::to($raw, 0, self::keep(...)));
+                // keep は普通のクロージャで渡す。self::keep(...) で渡すと、変換中の throw(NaN など)で PHP 8.3.6 が落ちた(2026-12-06)
+                $args = $raw === Undef::U || $raw === null ? [] : self::values(Bridge::to($raw, 0, static fn($v) => self::keep($v)));
                 if ($args instanceof EmptyObject) {
                     $args = [];
                 }
