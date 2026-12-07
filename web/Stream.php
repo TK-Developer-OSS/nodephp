@@ -4,7 +4,7 @@
  *
  * 流して出力する(defer がある)とき:
  *   1. 骨組みを先に送る。defer の位置には <np-slot id="np-dN">仮の表示</np-slot> を置き、flush する。
- *   2. defer の関数を全部走らせ、終わった順に <template id="np-t-dN">中身</template><script>__np("dN")</script> を追記する。
+ *   2. defer の関数を全部走らせ、終わった順に <template id="np-t-dN">中身</template><script>(直前の template を差し込む固定の 1 文)</script> を追記する。
  *      中身にさらに defer があれば、それも同じように続ける。
  *   3. 全部終わったら終わり。失敗した部分はエラーの表示に差し替え、理由はログに書く(画面には出さない)。
  *
@@ -12,6 +12,10 @@
  *   その region の中身だけを返す。応答ヘッダー X-NodePHP-Region に名前、X-NodePHP-Boundary に区切りの印を付け、
  *   defer の中身は「<!--np:印:dN-->中身」の形で後ろに追記する。ブラウザ側は、最初の region と一緒に流した差し替えの処理(client())が読む。
  *   その region がページに無ければ、ページ全体を返す(ブラウザ側は普通の画面遷移に切り替える)。
+ *
+ * CSP: 差し込む script は 3 種類で、どれも中身が固定(defer の番号は script に書かず、直前の template の id から読む)。
+ *   cspHashes() が返すハッシュを script-src に並べれば、nonce も 'unsafe-inline' も要らない。
+ *   ヘッダーが応答ごとに変わらないので、ページを丸ごとキャッシュしても CSP は弱くならない。
  */
 declare(strict_types=1);
 
@@ -27,6 +31,11 @@ final class Stream
 {
     public const REGION_HEADER = 'X-NodePHP-Region';
     public const PREFETCH_HEADER = 'X-NodePHP-Prefetch';
+
+    /** defer の中身を差し込む関数(流して出力するときに 1 回だけ出す)。変えると cspHashes() の値も変わる。 */
+    private const BOOT = 'window.__np=function(i){var t=document.getElementById("np-t-"+i),s=document.getElementById("np-"+i);if(t&&s)s.replaceWith(t.content);if(t)t.remove();document.dispatchEvent(new CustomEvent("np:fill",{detail:i}))}';
+    /** 直前の <template id="np-t-dN"> を差し込む。番号を書かないので、どの defer でも同じ文字列になる。 */
+    private const FILL = '(function(){var t=document.currentScript.previousElementSibling;if(t&&t.id.indexOf("np-t-")===0)__np(t.id.slice(5))})()';
 
     private \Closure $write;
     private \Closure $onError;
@@ -46,7 +55,7 @@ final class Stream
 
     /**
      * @param ?\Closure $write   出力先 function(string): void(既定は echo して flush)
-     * @param ?string   $nonce   CSP の nonce(差し替えの script に付ける)
+     * @param ?string   $nonce   CSP の nonce(差し替えの script に付ける)。cspHashes() を使うなら要らない
      * @param ?\Closure $onError 失敗した defer の理由を受け取る function(string): void(既定は error_log)
      * @param string    $errorHtml 失敗した defer の代わりに出す HTML
      */
@@ -77,6 +86,20 @@ final class Stream
     public static function isPrefetch(): bool
     {
         return ($_SERVER['HTTP_X_NODEPHP_PREFETCH'] ?? null) === '1';
+    }
+
+    /**
+     * CSP の script-src に並べる値('sha256-…' の形、引用符つき)。Stream が差し込む script はこの 3 つだけ。
+     * 値は script の文字列から計算する(手で書かない)。
+     * @return list<string>
+     */
+    public static function cspHashes(): array
+    {
+        static $h = null;
+        return $h ??= array_map(
+            static fn(string $js) => "'sha256-" . base64_encode(hash('sha256', $js, true)) . "'",
+            [self::BOOT, self::FILL, self::client()],
+        );
     }
 
     /** ブラウザが求めている region の名前(部分の要求でなければ null)。 */
@@ -115,10 +138,10 @@ final class Stream
         if ($headers) {
             self::prepareStreaming();
         }
-        ($this->write)($shell . '<script' . $n . '>window.__np=function(i){var t=document.getElementById("np-t-"+i),s=document.getElementById("np-"+i);if(t&&s)s.replaceWith(t.content);if(t)t.remove();document.dispatchEvent(new CustomEvent("np:fill",{detail:i}))}</script>');
+        ($this->write)($shell . '<script' . $n . '>' . self::BOOT . '</script>');
         $this->startAll();
         $this->drain(function (string $id, string $html) use ($n): void {
-            ($this->write)('<template id="np-t-' . $id . '">' . $html . '</template><script' . $n . '>__np("' . $id . '")</script>');
+            ($this->write)('<template id="np-t-' . $id . '">' . $html . '</template><script' . $n . '>' . self::FILL . '</script>');
         });
     }
 

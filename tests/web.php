@@ -124,7 +124,8 @@ $check('骨組みは待たずに出る', $c[0][0] < 80, $c[0][0]);
 $check('骨組み・B・A の 3 回に分けて出す', count($c) === 3, count($c));
 $check('先に終わった B を先に出す', count($c) === 3 && str_contains($c[1][1], 'np-t-d2') && str_contains($c[1][1], 'B:slept b') && str_contains($c[2][1], 'A:slept a'), $c);
 $check('A と B は並列(全体で 600ms 台)', end($c)[0] >= 550 && end($c)[0] < 900, end($c)[0]);
-$check('差し替えは <template> と __np()', str_contains($out, '<template id="np-t-d1"><p>A:slept a</p></template><script>__np("d1")</script>'), $out);
+$check('差し替えは <template> と、直前の template を差し込む script', str_contains($out, '<template id="np-t-d1"><p>A:slept a</p></template><script>(function(){var t=document.currentScript.previousElementSibling;'), $out);
+$check('差し替えの script に defer の番号を書かない(どの defer でも同じ文字列)', !preg_match('/__np\("d\d+"\)/', $out), $out);
 $check('region が無ければ部分差し替えの処理は出さない', !str_contains($out, '__npClient'));
 
 [$c] = $render('syncHeavy');
@@ -141,7 +142,24 @@ $check('Promise をそのまま埋め込むと後から流す', str_contains($ou
 $out = $joined($c);
 $check('region は <np-region> で囲む', str_contains($out, '<np-region name="list" style="display:contents"><ul><li>page 3</li></ul>'), $out);
 $check('最初の region の直後に部分差し替えの処理を 1 回だけ流す(.js の URL は無い)', substr_count($out, 'window.__npClient = true') === 1 && str_contains($out, '</np-region><script nonce="abcDEF123456">') && !preg_match('/src=["\'][^"\']*\.js/', $out), $out);
-$check('nonce を差し替えの script にも付ける', str_contains($out, '<script nonce="abcDEF123456">__np("d1")</script>'), $out);
+$check('nonce を差し替えの script にも付ける', str_contains($out, '</template><script nonce="abcDEF123456">(function(){'), $out);
+// CSP のハッシュ: 差し込む script は 3 種類で、どれも cspHashes() の値と一致する(nonce なしでも CSP を通る)
+$hashes = Stream::cspHashes();
+$check('cspHashes は sha256 の値を 3 つ返す', count($hashes) === 3 && count(array_unique($hashes)) === 3 && !array_filter($hashes, static fn($h) => !preg_match("#^'sha256-[A-Za-z0-9+/]{43}='$#", $h)), $hashes);
+$unknown = [];
+$kinds = [];
+foreach (['streamed', 'nested', 'listPage'] as $fn) {
+    [$c] = $render($fn, $fn === 'listPage' ? [3] : []);
+    preg_match_all('#<script[^>]*>(.*?)</script>#s', $joined($c), $m);
+    foreach ($m[1] as $js) {
+        $h = "'sha256-" . base64_encode(hash('sha256', $js, true)) . "'";
+        $kinds[$h] = true;
+        if (!in_array($h, $hashes, true)) {
+            $unknown[] = substr($js, 0, 60);
+        }
+    }
+}
+$check('差し込む script はすべて cspHashes のどれかと一致する', $unknown === [] && count($kinds) === 3, [$unknown, count($kinds)]);
 $check('ページ全体では region の外の defer も出す', str_contains($out, 'footer slept f'));
 
 [$c] = $render('listPage', [4], 'list');
