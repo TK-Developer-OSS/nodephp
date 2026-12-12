@@ -10,7 +10,7 @@ The simple way to run TypeScript on PHP is to translate it to PHP source and `ev
 
 | Not used | So |
 |---|---|
-| `eval`, `include` / `require` of generated code | No generated PHP exists. |
+| `eval`, `include` / `require` of generated code | No generated PHP exists. (The `eval()` methods on node classes are NodePHP's own methods, not PHP's `eval`.) |
 | `exec`, `shell_exec`, `proc_open`, backticks | No process is started. |
 | temporary files | Parse results live in memory (and APCu). |
 | `$name()`, `new $name`, `call_user_func($fromData)` | No function or class is chosen by data. |

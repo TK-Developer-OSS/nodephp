@@ -20,6 +20,8 @@ NodePHP は PHP のソースを作りません。TypeScript を読み、デー�
  値                 PHP の int, float, string, bool, null, JsArray, JsObject, JsFunction ...
 ```
 
+> **`eval()` と `exec()` という名前について。** このドキュメントの `eval()` / `exec()` は、ノードのクラスが **自分で定義したメソッドの名前** です(`AddNode::eval`、`IfNode::exec` など)。PHP 組み込みの `eval()`(言語構造)とは無関係で、NodePHP はそれを一切使いません。呼び出しは、ふつうのオブジェクトのメソッド呼び出し(`$this->left->eval($e)`)です。
+
 「ロジックチェーン配列」がこの設計の核です。ただのデータで、オブジェクトも、クロージャも、クラス名も入っていません。表示でき、比較でき、メモリ上にキャッシュ(APCu)でき、中身を調べられます。これを何に変えてよいかを決めるのは Builder だけです。
 
 ## 例を最後まで追う

@@ -10,7 +10,7 @@ TypeScript を PHP で動かす単純な方法は、PHP のソースに翻訳し
 
 | 使わないもの | 結果 |
 |---|---|
-| `eval`、生成したコードの `include` / `require` | 生成された PHP がそもそも存在しない |
+| `eval`、生成したコードの `include` / `require` | 生成された PHP がそもそも存在しない(ノードのクラスにある `eval()` メソッドは NodePHP 自身のメソッドで、PHP の `eval` ではない) |
 | `exec`、`shell_exec`、`proc_open`、バッククォート | プロセスを起動しない |
 | 一時ファイル | 解析結果はメモリ(と APCu)にだけある |
 | `$name()`、`new $name`、`call_user_func($fromData)` | データで関数やクラスを選ぶことがない |

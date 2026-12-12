@@ -4,6 +4,8 @@
 
 ソース: [`logicchain/Nodes.php`](../../logicchain/Nodes.php)、[`logicchain/Rt.php`](../../logicchain/Rt.php)、[`logicchain/Values.php`](../../logicchain/Values.php)
 
+> **PHP の `eval` ではありません。** 以下の `eval()` と `exec()` は、NodePHP 自身のノードのクラスが定義したメソッドです。PHP 組み込みの `eval()`・`exec()`・`shell_exec()` などは、エンジンのどこでも使っていません(テストとソースの検索で確認しています)。
+
 評価は再帰的な歩き回りです。式ノードの `eval(Env $e)` は子を評価して値を返し、文ノードの `exec(Env $e)` は実行して、`null`(正常)か制御信号(`Break`・`Continue`・`return` を表す `Ret`)を返します。
 
 ## TypeScript の値は PHP でどう表されるか

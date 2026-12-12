@@ -4,6 +4,8 @@
 
 Source: [`logicchain/Nodes.php`](../logicchain/Nodes.php), [`logicchain/Rt.php`](../logicchain/Rt.php), [`logicchain/Values.php`](../logicchain/Values.php)
 
+> **Not PHP's `eval`.** `eval()` and `exec()` below are methods defined by NodePHP's own node classes. PHP's built-in `eval()`, `exec()`, `shell_exec()` and similar functions are not used anywhere in the engine (the test suite and a source search both confirm it).
+
 Evaluation is a recursive walk. An expression node's `eval(Env $e)` evaluates its children and returns a value; a statement node's `exec(Env $e)` runs and returns `null` (normal), or a control signal (`Break`, `Continue`, a `Ret` for `return`).
 
 ## How TypeScript values are represented in PHP

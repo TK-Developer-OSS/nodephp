@@ -20,6 +20,8 @@ NodePHP never produces PHP source. It reads TypeScript, builds data structures, 
  value             PHP int, float, string, bool, null, JsArray, JsObject, JsFunction ...
 ```
 
+> **A note on the names `eval()` and `exec()`.** In this documentation `eval()` / `exec()` are the names of **methods that the node classes define themselves** (`AddNode::eval`, `IfNode::exec`, ...). They have nothing to do with PHP's built-in `eval()` language construct, which NodePHP never uses. The methods are called as ordinary object methods (`$this->left->eval($e)`).
+
 The "logic-chain array" is the heart of the design. It is plain data: no objects, no closures, no class names. It can be printed, compared, cached in memory (APCu), and inspected. Only the Builder decides what that data may turn into.
 
 ## The running example, end to end
