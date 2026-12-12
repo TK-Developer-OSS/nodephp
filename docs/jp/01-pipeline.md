@@ -96,6 +96,55 @@ ExprStmt( CallNode( MemberNode(IdentNode console, "log"), [ TemplateNode(["total
 
 → [詳細](05-evaluation.md)
 
+## 実行は結局どこで行われるのか
+
+**PHP 自身が、NodePHP の固定の PHP コードを動かして行います。** ほかのプロセスも、仮想マシンも、生成したプログラムもありません。`logicchain/Nodes.php` と `logicchain/Rt.php` は、あらかじめ書いてあるふつうの PHP です。段階 3 のノード木は、そのコードに何をすべきかを教える *データ* にすぎません。TypeScript の「プログラムカウンター」にあたるものは、PHP 自身の呼び出しスタックです。
+
+例の最後の行が動く瞬間に止めると、それが分かります。ここではスクリプトが、`out` という名前で登録した PHP の関数で出力します([ホストとの境界](07-host-boundary.md)を参照。`console.log` も同じ種類の関数です)。その関数が、PHP の本物の呼び出しスタックを表示します。
+
+```ts
+import { out } from 'host'
+const price: number = 100
+const total = price * 2 + 5
+out(`total=${total}`)
+```
+
+```
+#0 {closure}          out() の裏にある PHP の関数: 副作用が起きるのはここ
+#1 Rt::call           Rt.php        NativeFunction を呼ぶ
+#2 CallNode::eval     Nodes.php     out(...) を評価: 呼ぶ相手、引数、呼び出しの順
+#3 ExprStmt::exec     Nodes.php     `out(...)` という文
+#4 BlockNode::run     Nodes.php     プログラムの文を 1 つずつ歩く
+#5 ProgramNode::run   Nodes.php     新しい Env でプログラムを始める
+#6 Rt::loadFile       Rt.php        解析(かキャッシュ)、木の構築、実行
+#7 Engine::run        nodephp.php   あなたの PHP コードが呼んだもの
+```
+
+(実際の出力です。下から上へ読みます。`#0` がいちばん内側のフレームです。)
+
+つまり実行とは、*木の形* にそった、ふつうの PHP のメソッド呼び出しの連なりです。`BlockNode` が各文の `exec` を呼び、文が式の `eval` を呼び、式が被演算子の `eval` を呼び、と続きます。コンパイルはなく、実行するたびに木を歩き直します。
+
+### 「実行」が生み出すもの
+
+ノードを評価するだけでは、インタープリターの外には何も起きません。`price * 2 + 5` は、PHP のメモリの中に値 `205` を作るだけです。外の世界から見えることが起きるのは、**`NativeFunction`** というただ 1 種類の場所だけです。あらかじめ登録した PHP のクロージャです。
+
+| TypeScript | 外の世界へ出る入口 | 起きること |
+|---|---|---|
+| `console.log(x)` | `Rt::console` | 出力に書く(標準出力、または `setConsole` で決めた出力先) |
+| `fetch(url)` | `Web\Fetch`(curl_multi) | 許可リストにある相手へのネットワーク要求 |
+| `db.user.findMany(...)` | `Db\Native` → PDO | 値を束縛した SQL の実行 |
+| `registerModule` で登録したあなたの関数 | あなたの PHP のクロージャ | クロージャがすること |
+
+このクロージャが、インタープリターの *出口* です。上の呼び出しスタックはそこ(`#0`)で終わり、クロージャが戻ると、その戻り値はふつうの値として同じ連なりを上へ戻ります。
+
+### 実行が終わる所
+
+1. ファイルの最後の文が終わり、`ProgramNode::run` が `export` の表を返す。
+2. 非同期の処理(`await`・タイマー・`fetch`)が残っていれば、`Rt::runLoop()` が待ち行列が空になるまで続く([非同期](06-async.md))。再開のたびに、今度は Fiber の中から、また PHP がノードのメソッドを呼ぶ。
+3. `Engine::run()` が、export の表をあなたの PHP コードに返す。`Engine::call($fn, $args)` は 1 つの関数について同じことをして、結果を返す(`async` なら終わるまで待つ)。
+
+まとめ: **TypeScript を実行するのは PHP だけで、木に導かれて NodePHP の固定のインタープリターのコードを動かしているのが PHP です。** スクリプトが外の世界にできることは、あなたが登録した `NativeFunction` に限られます。
+
 ## 流れの中に「ない」もの
 
 - **PHP コードは生成しません。** 「TypeScript → PHP ソース」の段階がないので、`eval` や `include` の対象も、一時ファイルもありません。

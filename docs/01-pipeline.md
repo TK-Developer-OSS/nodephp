@@ -96,6 +96,55 @@ line 3:         CallNode → console.log("total=205")       → prints  total=20
 
 → [details](05-evaluation.md)
 
+## Where does the execution actually happen?
+
+**In PHP itself, running NodePHP's own fixed PHP code.** There is no other process, no virtual machine and no generated program. The files `logicchain/Nodes.php` and `logicchain/Rt.php` are ordinary PHP that was written ahead of time; the node tree from stage 3 is only *data* that tells that code what to do. The "program counter" of your TypeScript is simply PHP's own call stack.
+
+You can see this by stopping at the moment the last line of the example runs. Here the script prints through a PHP function registered as `out` (see the [host boundary](07-host-boundary.md); `console.log` is the same kind of function), and the function prints PHP's real call stack:
+
+```ts
+import { out } from 'host'
+const price: number = 100
+const total = price * 2 + 5
+out(`total=${total}`)
+```
+
+```
+#0 {closure}          the PHP function behind out(): the side effect happens here
+#1 Rt::call           Rt.php        calls a NativeFunction
+#2 CallNode::eval     Nodes.php     evaluates out(...): callee, then arguments, then the call
+#3 ExprStmt::exec     Nodes.php     the statement `out(...)`
+#4 BlockNode::run     Nodes.php     walks the statements of the program one by one
+#5 ProgramNode::run   Nodes.php     starts the program with a fresh Env
+#6 Rt::loadFile       Rt.php        parse (or cache), build the tree, run it
+#7 Engine::run        nodephp.php   what your PHP code called
+```
+
+(Real output, read from the bottom up. `#0` is the innermost frame.)
+
+So execution is a chain of ordinary PHP method calls that follows the *shape of the tree*: `BlockNode` calls each statement's `exec`, a statement calls its expression's `eval`, an expression calls the `eval` of its operands, and so on. Nothing is compiled; the tree is walked again each time it runs.
+
+### What "running" produces
+
+Evaluating nodes by itself changes nothing outside the interpreter: `price * 2 + 5` only produces the value `205` inside PHP memory. Anything the outside world can see happens in exactly one kind of place, a **`NativeFunction`**: a PHP closure that was registered ahead of time.
+
+| TypeScript | Reaches the outside world through | Effect |
+|---|---|---|
+| `console.log(x)` | `Rt::console` | writes to the output (stdout, or the sink set by `setConsole`) |
+| `fetch(url)` | `Web\Fetch` (curl_multi) | a network request to an allow-listed host |
+| `db.user.findMany(...)` | `Db\Native` → PDO | a SQL query with bound parameters |
+| a function you registered with `registerModule` | your own PHP closure | whatever your closure does |
+
+These closures are the *exit* of the interpreter. The call stack above ends there (`#0`), and when the closure returns, its return value goes back up the same chain as an ordinary value.
+
+### Where the run ends
+
+1. The last statement of the file finishes, and `ProgramNode::run` returns the table of `export`s.
+2. If `async` work is pending (`await`, timers, `fetch`), `Rt::runLoop()` keeps going until the queue is empty ([Async](06-async.md)). Each resumption is again PHP calling the node methods, now from inside a Fiber.
+3. `Engine::run()` returns to your PHP code with the export table. `Engine::call($fn, $args)` does the same for one function and returns its result, waiting for it if it is `async`.
+
+Summary: **the TypeScript is never executed by anything except PHP, and it is PHP executing NodePHP's fixed interpreter code, guided by the tree.** What the script can do to the outside world is limited to the `NativeFunction`s you registered.
+
 ## What is *not* in the pipeline
 
 - **No PHP code is generated.** There is no `TypeScript → PHP source` step, so there is nothing to `eval`, `include` or write to a temporary file.
