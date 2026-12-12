@@ -41,6 +41,8 @@ TypeScript ──lex, parse──▶ nested associative arrays ──build──
 
 Parse results live in memory only. When APCu is available they are cached there.
 
+**Want to see the data at every step?** The [documentation](docs/README.md) follows one script through lexer, parser, builder and evaluation with real dumps, then covers `await`, the host boundary, the safety model and the web and DB pieces. Start with [The pipeline at a glance](docs/01-pipeline.md).
+
 ## Supported TypeScript
 
 | Area | What works |
@@ -153,6 +155,18 @@ $ php tests/web.php                 # web pieces: fetch (against a local server)
 ```
 
 Conformance is **98.4% (315 / 320)**; the failures are the unsupported features listed above. Node.js (22 or later) is needed only to regenerate the expected outputs (`php tests/conformance/gen.php`).
+
+## Documentation
+
+| | |
+|---|---|
+| [The pipeline at a glance](docs/01-pipeline.md) | the four stages and the data between them |
+| [Lexer](docs/02-lexer.md) · [Parser](docs/03-parser.md) · [Builder](docs/04-builder.md) · [Evaluation](docs/05-evaluation.md) | each stage in detail, with real dumps |
+| [Async](docs/06-async.md) | `await`, Promises, Fibers and the event loop |
+| [Host boundary](docs/07-host-boundary.md) · [Safety](docs/08-safety.md) | how TypeScript reaches PHP, and what stops it |
+| [Web and DB pieces](docs/09-web-and-db.md) · [Tests](docs/10-tests.md) | `html` / `defer` / `fetch` / DB, and how we compare with Node.js |
+
+Full index: [docs/README.md](docs/README.md). Japanese: [docs/jp/](docs/jp/README.md).
 
 ## Layout
 

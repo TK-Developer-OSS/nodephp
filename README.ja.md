@@ -158,6 +158,10 @@ $ php tests/web.php                 # Web の部品: fetch(テスト用のサー
 適合テストの合格率は **98.4%(315 / 320)** です。不合格は、上の「対応していないもの」に挙げた機能です。
 テストの正解を作るときだけ Node.js(22 以降)を使います(`php tests/conformance/gen.php`)。
 
+## ドキュメント
+
+詳しい解説は [docs/jp/](docs/jp/README.md) にあります(英語版は [docs/](docs/README.md))。TypeScript がレキサー・パーサー・ビルダー・評価を通って PHP で実行されるまでを、実際のデータの変遷を見せながら説明しています。まず [全体の流れ](docs/jp/01-pipeline.md) から。
+
 ## 構成
 
 ```

@@ -2,3 +2,5 @@
 *.md
 !README.md
 !README.ja.md
+!docs/*.md
+!docs/jp/*.md
