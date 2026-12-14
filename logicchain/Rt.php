@@ -27,6 +27,15 @@ final class Rt
     public static ?\Closure $out = null;
     /** @var array<string,JsClass> ネイティブクラス(Error など) */
     public static array $classes = [];
+    /** Object.prototype。ふつうのオブジェクト(proto が null)のプロトタイプとして見せる。 */
+    public static ?JsObject $objectProto = null;
+    /** プロトタイプの鎖の長さの上限(循環と、深い鎖を PHP が再帰で解放して落ちるのを防ぐ) */
+    public const MAX_PROTO = 128;
+    /**
+     * プロトタイプの仕組み(Object.create・.prototype・Object.prototype への追加など)を一度でも使ったか。
+     * 使っていなければ、プロパティが見つからないときの探索はこれまでどおりの短い道で済ませる。
+     */
+    public static bool $protoUsed = false;
 
     /** @var array<string,array<string,mixed>> 組み込みモジュール(名前 => エクスポート) */
     public static array $modules = [];
@@ -89,6 +98,10 @@ final class Rt
         self::$loaded = [];
         self::$modules = [];
         self::$classes = [];
+        JsSymbol::$byKey = [];
+        self::$protoUsed = false;
+        self::$objectProto = new JsObject();
+        self::$objectProto->proto = false;
         self::$out = null;
         self::$micro = [];
         self::$timers = [];
@@ -223,6 +236,7 @@ final class Rt
             $v instanceof JsSymbol => 'symbol',
             $v instanceof JsBigInt => 'bigint',
             $v instanceof JsFunction, $v instanceof NativeFunction, $v instanceof JsClass => 'function',
+            $v instanceof JsObject && $v->c !== null && $v->c->typed < 0 => self::typeOf(JsProxy::target($v)) === 'function' ? 'function' : 'object',
             default => 'object',
         };
     }
@@ -687,12 +701,34 @@ final class Rt
 
     public static function instanceOf(mixed $v, mixed $c): bool
     {
+        if ($v instanceof JsObject && $v->c !== null && $v->c->typed < 0) {
+            $v = JsProxy::target($v);
+        }
+        if ($c instanceof JsObject && $c->c !== null && $c->c->typed < 0) {
+            $c = JsProxy::target($c);
+        }
         if ($c instanceof JsClass) {
-            if ($v instanceof JsObject) {
-                for ($k = $v->c; $k !== null; $k = $k->parent) {
-                    if ($k === $c) {
-                        return true;
+            for ($q = $v, $n = 0; $q instanceof JsObject && $n < self::MAX_PROTO; $q = $q->proto, $n++) {
+                if ($q !== $v && $q === $c->protoObj) {
+                    return true;
+                }
+                if ($q->c !== null && $q !== $c->protoObj) {
+                    for ($k = $q->c; $k !== null; $k = $k->parent) {
+                        if ($k === $c) {
+                            return true;
+                        }
                     }
+                }
+            }
+            return false;
+        }
+        if ($c instanceof JsFunction) {
+            if ($c->protoObj === null || !$v instanceof JsObject) {
+                return false;
+            }
+            for ($q = $v->proto, $n = 0; $q instanceof JsObject && $n < self::MAX_PROTO; $q = $q->proto, $n++) {
+                if ($q === $c->protoObj) {
+                    return true;
                 }
             }
             return false;
@@ -723,12 +759,32 @@ final class Rt
                 }
                 return $v;
             }
-            for ($c = $o->c; $c !== null; $c = $c->parent) {
-                if (isset($c->methods[$k])) {
-                    return $c->methods[$k];
+            if ($o->c !== null) {
+                if ($o->c->typed !== 0) {
+                    if ($o->c->typed < 0) {
+                        return JsProxy::get($o, $k);
+                    }
+                    if (is_int($k) || $k === 'length') {
+                        return TypedArray::get($o, $k);
+                    }
                 }
-                if (isset($c->getters[$k])) {
-                    return self::call($c->getters[$k], $o, []);
+                if (!self::$protoUsed) {
+                    for ($c = $o->c; $c !== null; $c = $c->parent) {
+                        if (isset($c->methods[$k])) {
+                            return $c->methods[$k];
+                        }
+                        if (isset($c->getters[$k])) {
+                            return self::call($c->getters[$k], $o, []);
+                        }
+                    }
+                } elseif (($r = self::classGet($o, $o->c, $k)) !== self::$objectProto) {
+                    return $r;
+                }
+            }
+            if (self::$protoUsed) {
+                $r = self::protoGet($o, $k);
+                if ($r !== self::$objectProto) {
+                    return $r;
                 }
             }
             if ($k === 'constructor') {
@@ -768,11 +824,11 @@ final class Rt
                 $k = self::toKey(is_string($k) ? (int)$k : $k);
             }
             if (is_int($k)) {
-                $ch = $k >= 0 ? mb_substr($o, $k, 1, 'UTF-8') : '';
+                $ch = $k < 0 ? '' : (strpbrk($o, "\xF0\xF1\xF2\xF3\xF4") === false ? mb_substr($o, $k, 1, 'UTF-8') : U16::sub($o, $k, 1));
                 return $ch === '' ? Undef::U : $ch;
             }
             if ($k === 'length') {
-                return mb_strlen($o, 'UTF-8');
+                return strpbrk($o, "\xF0\xF1\xF2\xF3\xF4") === false ? mb_strlen($o, 'UTF-8') : U16::len($o);
             }
             return is_string($k) && isset(StringMethods::NAMES[$k]) ? self::boundMethod($o, $k) : Undef::U;
         }
@@ -786,11 +842,18 @@ final class Rt
                     return $c->p[$k];
                 }
             }
+            if ($k === 'prototype') {
+                return self::classProto($o);
+            }
             return $k === 'name' ? $o->name : Undef::U;
         }
         if ($o instanceof NativeFunction) {
             if (isset($o->p[$k]) || array_key_exists($k, $o->p)) {
                 return $o->p[$k];
+            }
+            if ($k === 'prototype' && $o->name === 'Object') {
+                self::$protoUsed = true;
+                return self::$objectProto;
             }
             return $k === 'name' ? $o->name : Undef::U;
         }
@@ -799,6 +862,7 @@ final class Rt
                 'name' => $o->node->name ?? '',
                 'length' => count($o->node->params),
                 'call', 'apply', 'bind' => self::boundMethod($o, $k),
+                'prototype' => $o->node->arrow ? Undef::U : self::fnProto($o),
                 default => Undef::U,
             };
         }
@@ -835,6 +899,137 @@ final class Rt
         return Undef::U;
     }
 
+    /**
+     * 自分のプロパティにもクラスにもないキーを、プロトタイプの鎖から探す。
+     * 見つからず既定の扱い(toString など)に進んでよいなら self::$objectProto、null プロトタイプなら Undef を返す。
+     */
+    private static function protoGet(JsObject $o, string|int $k): mixed
+    {
+        {
+            if ($o->proto !== null) {
+                if ($o->proto === false) {
+                    if ($o !== self::$objectProto) {
+                        return Undef::U;
+                    }
+                } else {
+                    for ($q = $o->proto, $n = 0; $q instanceof JsObject && $q !== self::$objectProto && $n < self::MAX_PROTO; $q = $q->proto, $n++) {
+                        if (isset($q->p[$k]) || array_key_exists($k, $q->p)) {
+                            $v = $q->p[$k];
+                            if ($v instanceof Accessor) {
+                                return $v->get === null ? Undef::U : self::call($v->get, $o, []);
+                            }
+                            return $v;
+                        }
+                        if ($q->c !== null && ($r = self::classGet($o, $q->c, $k)) !== self::$objectProto) {
+                            return $r;
+                        }
+                    }
+                    if ($q === false) {
+                        return Undef::U;
+                    }
+                }
+            }
+            if (self::$objectProto->p && $o !== self::$objectProto && array_key_exists($k, self::$objectProto->p)) {
+                return self::$objectProto->p[$k];
+            }
+            return self::$objectProto;
+        }
+    }
+
+    /**
+     * クラスの鎖から $k を探す($o は this)。見つからなければ目印として self::$objectProto を返す。
+     */
+    private static function classGet(JsObject $o, JsClass $c, string|int $k): mixed
+    {
+        for (; $c !== null; $c = $c->parent) {
+            if (isset($c->methods[$k])) {
+                return $c->methods[$k];
+            }
+            if (isset($c->getters[$k])) {
+                return self::call($c->getters[$k], $o, []);
+            }
+            if ($c->protoObj !== null && $c->protoObj->p && (isset($c->protoObj->p[$k]) || array_key_exists($k, $c->protoObj->p))) {
+                $v = $c->protoObj->p[$k];
+                return $v instanceof Accessor ? ($v->get === null ? Undef::U : self::call($v->get, $o, [])) : $v;
+            }
+        }
+        return self::$objectProto;
+    }
+
+    /** クラスの `A.prototype`。 */
+    public static function classProto(JsClass $c): JsObject
+    {
+        self::$protoUsed = true;
+        if ($c->protoObj === null) {
+            $c->protoObj = new JsObject($c);
+            $c->protoObj->proto = $c->parent !== null ? self::classProto($c->parent) : self::$objectProto;
+        }
+        return $c->protoObj;
+    }
+
+    /** 関数の `Foo.prototype`(new Foo() のプロトタイプ)。 */
+    public static function fnProto(JsFunction $f): JsObject
+    {
+        self::$protoUsed = true;
+        if ($f->protoObj === null) {
+            $f->protoObj = new JsObject();
+            $f->protoObj->p['constructor'] = $f;
+            $f->protoObj->hid['constructor'] = true;
+        }
+        return $f->protoObj;
+    }
+
+    /** Object.getPrototypeOf */
+    public static function protoOf(mixed $v): mixed
+    {
+        self::$protoUsed = true;
+        if ($v === null || $v === Undef::U) {
+            throw self::err('TypeError', 'Cannot convert undefined or null to object');
+        }
+        if ($v instanceof JsObject) {
+            if ($v->c !== null && $v->c->typed < 0) {
+                return JsProxy::protoOf($v);
+            }
+            if ($v->proto instanceof JsObject) {
+                return $v->proto;
+            }
+            if ($v->proto === false) {
+                return null;
+            }
+            return $v->c !== null ? self::classProto($v->c) : self::$objectProto;
+        }
+        if ($v instanceof JsClass && $v->parent !== null) {
+            return $v->parent;
+        }
+        return self::$objectProto;
+    }
+
+    /** Object.setPrototypeOf / Object.create のプロトタイプを付ける。 */
+    public static function setProto(JsObject $o, mixed $p): void
+    {
+        self::$protoUsed = true;
+        if ($p === null) {
+            $o->proto = false;
+            return;
+        }
+        if (!$p instanceof JsObject) {
+            throw self::err('TypeError', 'Object prototype may only be an Object or null: ' . self::safeStr($p));
+        }
+        if ($p === self::$objectProto) {
+            $o->proto = $o->c !== null ? $p : null;
+            return;
+        }
+        for ($q = $p, $n = 0; $q instanceof JsObject; $q = $q->proto ?? ($q->c !== null && $q->c->protoObj !== $q ? self::classProto($q->c) : null), $n++) {
+            if ($q === $o) {
+                throw self::err('TypeError', 'Cyclic __proto__ value');
+            }
+            if ($n >= self::MAX_PROTO) {
+                throw self::err('RangeError', 'prototype chain is too long');
+            }
+        }
+        $o->proto = $p;
+    }
+
     /** `const f = arr.push` のようにメソッドを値として取り出したときの関数。 */
     private static function boundMethod(mixed $recv, string $name): NativeFunction
     {
@@ -854,6 +1049,16 @@ final class Rt
             }
             if ($o->frozen) {
                 return;
+            }
+            if ($o->c !== null && $o->c->typed !== 0) {
+                if ($o->c->typed < 0) {
+                    JsProxy::set($o, $k, $v);
+                    return;
+                }
+                if (is_int($k)) {
+                    TypedArray::set($o, $k, $v);
+                    return;
+                }
             }
             if (isset($o->p[$k]) && $o->p[$k] instanceof Accessor) {
                 if ($o->p[$k]->set !== null) {
@@ -941,6 +1146,10 @@ final class Rt
             $o->p[self::toKey($k)] = $v;
             return;
         }
+        if ($o instanceof JsFunction && $k === 'prototype' && $v instanceof JsObject && !$o->node->arrow) {
+            $o->protoObj = $v;
+            return;
+        }
         if ($o === null || $o === Undef::U) {
             throw self::err('TypeError', 'Cannot set properties of ' . self::toStr($o) . " (setting '" . self::safeStr($k) . "')");
         }
@@ -972,12 +1181,28 @@ final class Rt
             if (isset($o->p[$k]) || array_key_exists($k, $o->p)) {
                 return true;
             }
-            for ($c = $o->c; $c !== null; $c = $c->parent) {
-                if (isset($c->methods[$k]) || isset($c->getters[$k])) {
-                    return true;
+            if ($o->c !== null && $o->c->typed !== 0) {
+                if ($o->c->typed < 0) {
+                    return JsProxy::has($o, $k);
+                }
+                if (is_int($k)) {
+                    return $k >= 0 && $k < count($o->in);
                 }
             }
-            return $k === 'toString' || $k === 'valueOf' || $k === 'hasOwnProperty' || $k === 'constructor';
+            for ($q = $o, $n = 0; $q instanceof JsObject && ($q === $o || $q !== self::$objectProto) && $n < self::MAX_PROTO; $q = $q->proto, $n++) {
+                if ($q !== $o && (isset($q->p[$k]) || array_key_exists($k, $q->p))) {
+                    return true;
+                }
+                for ($c = $q->c; $c !== null; $c = $c->parent) {
+                    if (isset($c->methods[$k]) || isset($c->getters[$k]) || ($c->protoObj !== null && array_key_exists($k, $c->protoObj->p))) {
+                        return true;
+                    }
+                }
+            }
+            if ($q === false && $o !== self::$objectProto) {
+                return false;
+            }
+            return array_key_exists($k, self::$objectProto->p) || $k === 'toString' || $k === 'valueOf' || $k === 'hasOwnProperty' || $k === 'constructor';
         }
         if ($o instanceof JsArray) {
             $k = self::toKey($k);
@@ -994,6 +1219,12 @@ final class Rt
     {
         if ($o instanceof JsObject) {
             $out = [];
+            if ($o->c !== null && $o->c->typed !== 0) {
+                if ($o->c->typed < 0) {
+                    return JsProxy::keys($o);
+                }
+                $out = array_map('strval', array_keys($o->in));
+            }
             foreach ($o->p as $k => $_) {
                 if ((is_string($k) && $k !== '' && $k[0] === "\0") || ($o->hid && isset($o->hid[$k]))) {
                     continue;
@@ -1011,7 +1242,7 @@ final class Rt
         }
         if (is_string($o)) {
             $out = [];
-            for ($i = 0, $n = mb_strlen($o, 'UTF-8'); $i < $n; $i++) {
+            for ($i = 0, $n = U16::len($o); $i < $n; $i++) {
                 $out[] = (string)$i;
             }
             return $out;
@@ -1032,6 +1263,9 @@ final class Rt
             return $v === '' ? [] : mb_str_split($v, 1, 'UTF-8');
         }
         if ($v instanceof JsObject) {
+            if ($v->c !== null && $v->c->typed !== 0) {
+                return $v->c->typed < 0 ? JsProxy::iterSource($v) : $v->in;
+            }
             for ($c = $v->c; $c !== null; $c = $c->parent) {
                 if ($c === self::$classes['Map']) {
                     $out = [];
@@ -1104,6 +1338,9 @@ final class Rt
         }
         if ($f instanceof JsClass) {
             throw self::err('TypeError', "Class constructor {$f->name} cannot be invoked without 'new'");
+        }
+        if ($f instanceof JsObject && $f->c !== null && $f->c->typed < 0) {
+            return JsProxy::apply($f, $this_, $args);
         }
         throw self::err('TypeError', self::safeStr($f) . ' is not a function');
     }
@@ -1212,6 +1449,9 @@ final class Rt
 
     public static function construct(mixed $c, array $args): mixed
     {
+        if ($c instanceof JsObject && $c->c !== null && $c->c->typed < 0) {
+            return JsProxy::construct($c, $args);
+        }
         if ($c instanceof JsClass) {
             if (++self::$steps > self::$maxSteps) {
                 self::step();
@@ -1222,6 +1462,13 @@ final class Rt
         }
         if ($c instanceof NativeFunction && isset($c->p['%new'])) {
             return ($c->p['%new'])($args);
+        }
+        if ($c instanceof JsFunction && !$c->node->arrow && $c->node->kind === 0) {
+            // 古い書き方のコンストラクタ関数: function Foo() { this.x = 1 }
+            $o = new JsObject();
+            $o->proto = self::fnProto($c);
+            $r = self::callBody($c, $o, $args);
+            return $r instanceof JsObject || $r instanceof JsArray ? $r : $o;
         }
         throw self::err('TypeError', self::safeStr($c instanceof JsFunction ? ($c->node->name ?? 'function') : $c) . ' is not a constructor');
     }
@@ -1340,6 +1587,9 @@ final class Rt
     /** Node.js の console.log に近い表示(単純な値のみ一致を目指す)。 */
     public static function inspect(mixed $v, int $depth, array $seen): string
     {
+        if ($v instanceof JsObject && $v->c !== null && $v->c->typed < 0) {
+            return self::inspect(JsProxy::target($v), $depth, $seen); // Node.js と同じく、中身(target)を表示する
+        }
         if ($v instanceof JsBigInt) {
             return $v->v . 'n';
         }
@@ -1390,6 +1640,12 @@ final class Rt
                     return self::safeStr(self::invoke($v, 'toISOString', []));
                 }
                 $prefix = $v->c->name . ' ';
+            }
+            if ($v->c !== null && $v->c->typed !== 0) {
+                return TypedArray::inspect($v, $depth, $seen);
+            }
+            if ($v->proto === false && $v->c === null && $v !== self::$objectProto) {
+                $prefix = '[Object: null prototype] ';
             }
             if (!$v->p) {
                 return $prefix . '{}';

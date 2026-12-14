@@ -22,7 +22,7 @@ This is why the [async page](06-async.md) can claim ordering equivalence: the or
 
 ## Current state
 
-Conformance is 315 of 320. The failures are features that are not supported (see the README): UTF-16 `length` of emoji, `Proxy`/`Reflect`, typed arrays, `TextEncoder`, prototype manipulation.
+Conformance is 320 of 320.
 
 ## Adding a case
 

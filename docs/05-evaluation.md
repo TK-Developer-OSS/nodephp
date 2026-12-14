@@ -13,7 +13,7 @@ Evaluation is a recursive walk. An expression node's `eval(Env $e)` evaluates it
 | TypeScript | PHP |
 |---|---|
 | `number` | `int` or `float` (integers stay `int` while exact; `NaN` / `Infinity` are PHP floats) |
-| `string` | `string` (UTF-8) |
+| `string` | `string` (UTF-8). `length` and positions count UTF-16 units as in JavaScript; only a string that contains an astral character (an emoji, for example) is converted to UTF-16 for counting |
 | `boolean` | `bool` |
 | `null` | `null` |
 | `undefined` | `Undef::U` (an enum case, so it is distinct from `null`) |
@@ -153,4 +153,4 @@ So APCu holds the arrays (stage 2). The node tree (stage 3) is rebuilt for each 
 
 ## Where this stays honest
 
-The conformance suite ([Tests](10-tests.md)) compares the output of this interpreter with Node.js. The known divergences are listed in the README: `length` of emoji strings (PHP strings are UTF-8, JavaScript's are UTF-16), `Proxy`/`Reflect`, typed arrays, prototype manipulation.
+The conformance suite ([Tests](10-tests.md)) compares the output of this interpreter with Node.js. The known divergences are listed in the README: the prototypes of the built-ins (`Array.prototype` and so on) and `ArrayBuffer` (typed arrays do not share memory). Cutting a string in the middle of a surrogate pair gives `?` instead of a lone surrogate, because UTF-8 cannot hold one.

@@ -16,6 +16,8 @@ require_once __DIR__ . '/logicchain/Builder.php';
 require_once __DIR__ . '/logicchain/Builtins.php';
 require_once __DIR__ . '/logicchain/Async.php';
 require_once __DIR__ . '/logicchain/Extras.php';
+require_once __DIR__ . '/logicchain/Typed.php';
+require_once __DIR__ . '/logicchain/Proxy.php';
 require_once __DIR__ . '/src/Bridge.php';
 require_once __DIR__ . '/db/Schema.php';
 require_once __DIR__ . '/db/Client.php';

@@ -53,13 +53,14 @@ TypeScript ──字句解析・構文解析──▶ 多次元の連想配列 �
 | ジェネレーター | `function*`、`yield` / `yield*`、async ジェネレーター、`Symbol.iterator` |
 | モジュール | `import` / `export`、`import * as`、動的 `import()`、トップレベル `await` |
 | 型の構文 | 型注釈、`interface`、`type`、ジェネリクス、`as`、`satisfies`、`enum`、`namespace` |
-| 組み込み | BigInt(64 ビットを超える値のビット演算を除く)、Math、JSON、Map、Set、WeakMap、Date、RegExp、Symbol、URL、URLSearchParams、Intl.NumberFormat、`structuredClone` ほか |
+| 組み込み | BigInt(64 ビットを超える値のビット演算を除く)、Math、JSON、Map、Set、WeakMap、Date、RegExp、Symbol、URL、URLSearchParams、Intl.NumberFormat、`structuredClone`、型付き配列(`Uint8Array` など 9 種)、`TextEncoder` / `TextDecoder` ほか |
+| オブジェクト | `Object.create`(`Object.create(null)` を含む)、`Object.getPrototypeOf` / `setPrototypeOf`、クラスと関数の `.prototype`、古い書き方のコンストラクタ関数への `new`、`Proxy`(よく使う罠すべてと `Proxy.revocable`)と `Reflect` |
 
 非同期は PHP の Fiber で実装しており、`await` の前後の実行順も Node.js と同じになります。
 
 ### 対応していないもの
 
-`var`、`String.raw`、デコレーター、`Proxy` / `Reflect`、型付き配列、プロトタイプの操作、そして **`eval` と `new Function`(意図して用意していません)**。
+`var`、`String.raw`、デコレーター、組み込みのプロトタイプ(`Array.prototype` など)、`ArrayBuffer`(型付き配列はメモリを共有しないので、`subarray` は写しを返します)、そして **`eval` と `new Function`(意図して用意していません)**。
 対応していない構文は、行番号つきのエラーで止まります。
 
 ## 安全のための仕組み

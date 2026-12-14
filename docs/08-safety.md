@@ -24,7 +24,7 @@ Data goes through the stages as arrays, then as objects built from a fixed table
 | Lexer | Source ≤ 1 MiB, ≤ 300,000 tokens, templates nested ≤ 32 |
 | Parser | Nesting ≤ 300 (`code is nested too deeply`); unsupported syntax is a `SyntaxError` before anything runs |
 | Builder | `'op'` is matched against a fixed list; unknown → `InvalidArgumentException`. No dynamic class names. |
-| Evaluation | Step limit (20,000,000), call depth 128, array length 2,000,000, string length 32 MiB, data nesting 128 |
+| Evaluation | Step limit (20,000,000), call depth 128, array length 2,000,000, string length 32 MiB, data nesting 128, prototype chain 128, nested `Proxy` 128 |
 | Scope | `Env` lookup only; the global scope contains JavaScript built-ins and nothing from PHP |
 | Boundary | Only `registerModule`d functions are reachable; values cross as plain data ([page 7](07-host-boundary.md)) |
 | Import | Only `.ts` files whose real path is inside the `Engine` root |

@@ -163,6 +163,12 @@ $check('動的 import も root の外は読めない', outcome($root, 'export {}
 $check('動的 import で未登録の名前', outcome($root, 'export {}; await import("fs")'), 'throw:Error: Cannot find module');
 $check('__proto__ は普通のキー', outcome($root, 'const o: any = {}; o.__proto__ = { x: 1 }; if (o.x !== undefined) throw new Error("proto")'), 'ok');
 $check('組み込みメソッドの this 取り違えは TypeError', outcome($root, 'const g = new Map().get; g(1)'), 'throw:TypeError');
+$check('プロトタイプの鎖 10 万段は RangeError', outcome($root, 'let o: any = {}; for (let i = 0; i < 100000; i++) o = Object.create(o)'), 'throw:RangeError');
+$check('プロトタイプの循環は TypeError', outcome($root, 'const a: any = {}; Object.setPrototypeOf(a, Object.create(a))'), 'throw:TypeError');
+$check('Proxy の入れ子 20 万段は落ちずに RangeError', outcome($root, 'let p: any = {}; for (let i = 0; i < 200000; i++) p = new Proxy(p, {})'), 'throw:RangeError');
+$check('自分を読む get の罠は RangeError', outcome($root, 'const p: any = new Proxy({}, { get(t, k) { return p[k] } }); p.x'), 'throw:RangeError');
+$check('取り消した Proxy は TypeError', outcome($root, 'const r = Proxy.revocable({}, {}); r.revoke(); (r.proxy as any).x'), 'throw:TypeError');
+$check('巨大な型付き配列', outcome($root, 'new Uint8Array(1e9)'), 'limit');
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail > 0 ? 1 : 0);

@@ -578,6 +578,9 @@ final class DeleteNode extends UnaryNode
             return true;
         }
         if ($o instanceof JsObject) {
+            if ($o->c !== null && $o->c->typed < 0) {
+                return JsProxy::delete($o, $k);
+            }
             unset($o->p[$k]);
         } elseif ($o instanceof JsArray && is_int($k) && $k >= 0 && $k < count($o->a)) {
             $o->a[$k] = Undef::U;

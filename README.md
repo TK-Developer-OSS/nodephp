@@ -55,11 +55,12 @@ Parse results live in memory only. When APCu is available they are cached there.
 | Generators | `function*`, `yield` / `yield*`, async generators, `Symbol.iterator` |
 | Modules | `import` / `export`, `import * as`, dynamic `import()`, top-level `await` |
 | Type syntax | annotations, `interface`, `type`, generics, `as`, `satisfies`, `enum`, `namespace` |
-| Built-ins | BigInt (except bitwise operations beyond 64 bits), Math, JSON, Map, Set, WeakMap, Date, RegExp, Symbol, URL, URLSearchParams, Intl.NumberFormat, `structuredClone` and more |
+| Built-ins | BigInt (except bitwise operations beyond 64 bits), Math, JSON, Map, Set, WeakMap, Date, RegExp, Symbol, URL, URLSearchParams, Intl.NumberFormat, `structuredClone`, typed arrays (`Uint8Array` and the other 8 kinds), `TextEncoder` / `TextDecoder` and more |
+| Objects | `Object.create` (including `Object.create(null)`), `Object.getPrototypeOf` / `setPrototypeOf`, `.prototype` of classes and functions, `new` on old-style constructor functions, `Proxy` (all common traps, `Proxy.revocable`) and `Reflect` |
 
 Async is built on PHP Fibers, and the order of execution around `await` matches Node.js.
 
-**Not supported:** `var`, `String.raw`, decorators, `Proxy` / `Reflect`, typed arrays, prototype manipulation, and **`eval` / `new Function` (left out on purpose)**. Unsupported syntax stops with an error that names the line.
+**Not supported:** `var`, `String.raw`, decorators, prototypes of the built-ins (`Array.prototype` and so on), `ArrayBuffer` (a typed array does not share memory, so `subarray` returns a copy), and **`eval` / `new Function` (left out on purpose)**. Unsupported syntax stops with an error that names the line.
 
 ## Safety
 

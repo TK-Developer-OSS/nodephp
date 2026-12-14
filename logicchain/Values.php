@@ -43,11 +43,14 @@ final class Ret
 final class JsSymbol
 {
     private static int $seq = 0;
+    /** @var array<string,JsSymbol> キー → シンボル(Proxy の罠や Reflect.ownKeys に、キーをシンボルとして渡すため) */
+    public static array $byKey = [];
     public string $key;
 
     public function __construct(public string $desc, ?string $key = null)
     {
         $this->key = $key ?? "\0@@" . (++self::$seq);
+        self::$byKey[$this->key] = $this;
     }
 }
 
@@ -253,6 +256,11 @@ final class JsObject extends Box
     public bool $frozen = false;
     /** @var array<string|int,true> 列挙されないプロパティ(Object.defineProperty の enumerable: false) */
     public array $hid = [];
+    /**
+     * プロトタイプ。null は既定(クラスのインスタンスならそのクラス、そうでなければ Object.prototype)、
+     * false は null プロトタイプ(Object.create(null))、JsObject はそのオブジェクト(Object.create(p) など)。
+     */
+    public JsObject|false|null $proto = null;
 
     public function __construct(public ?JsClass $c = null)
     {
@@ -263,6 +271,8 @@ final class JsObject extends Box
 final class JsFunction
 {
     public ?JsClass $home = null;
+    /** `Foo.prototype`(new Foo() でできるオブジェクトのプロトタイプ)。初めて使うときに作る。 */
+    public ?JsObject $protoObj = null;
 
     public function __construct(public FunctionNode $node, public Env $env)
     {
@@ -327,6 +337,10 @@ final class JsClass
     public ?Env $env = null;
     /** ネイティブクラスの初期化処理 function(JsObject $o, array $args): void */
     public ?\Closure $native = null;
+    /** `A.prototype`。初めて使うときに作る。ここに足したプロパティはインスタンスから見える。 */
+    public ?JsObject $protoObj = null;
+    /** 型付き配列の要素の種類(TypedArray::KINDS の値)。0 は型付き配列でない。-1 は Proxy。 */
+    public int $typed = 0;
 
     public function __construct(public string $name)
     {

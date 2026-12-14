@@ -13,7 +13,7 @@
 | TypeScript | PHP |
 |---|---|
 | `number` | `int` か `float`(正確な間は整数のまま `int`。`NaN`・`Infinity` は PHP の float) |
-| `string` | `string`(UTF-8) |
+| `string` | `string`(UTF-8)。`length` と位置は JavaScript と同じく UTF-16 の単位で数える。UTF-16 に直して数えるのは、補助面の文字(絵文字など)を含む文字列のときだけ |
 | `boolean` | `bool` |
 | `null` | `null` |
 | `undefined` | `Undef::U`(enum の値なので `null` と区別できる) |
@@ -153,4 +153,4 @@ $engine->runSource('while (true) {}');   // LimitError: execution step limit exc
 
 ## 正直さを保つ所
 
-適合テスト([テスト](10-tests.md))で、このインタープリターの出力を Node.js と比べています。既知の違いは README に挙げてあります。絵文字を含む文字列の `length`(PHP の文字列は UTF-8、JavaScript は UTF-16)、`Proxy`/`Reflect`、型付き配列、プロトタイプ操作です。
+適合テスト([テスト](10-tests.md))で、このインタープリターの出力を Node.js と比べています。既知の違いは README に挙げてあります。組み込みのプロトタイプ(`Array.prototype` など)と、`ArrayBuffer`(型付き配列はメモリを共有しない)です。また、サロゲートの対の途中で文字列を切ると、孤立したサロゲートの代わりに `?` になります。UTF-8 では孤立したサロゲートを表せないからです。

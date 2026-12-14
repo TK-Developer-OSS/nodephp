@@ -28,6 +28,8 @@ final class Builtins
         self::installCollections($g);
         self::installDate($g);
         self::installRegExp($g);
+        TypedArray::install($g);
+        JsProxy::install($g);
 
         $g->v['NaN'] = NAN;
         $g->v['Infinity'] = INF;
@@ -202,18 +204,18 @@ final class Builtins
         ]);
         $g->v['String'] = self::fn('String', static fn(array $a) => $a ? Rt::toStr($a[0]) : '', [
             'fromCharCode' => self::fn('fromCharCode', static function (array $a) {
-                $s = '';
+                $units = [];
                 foreach ($a as $c) {
-                    $s .= mb_chr((int)Rt::toNum($c) & 0x1FFFFF, 'UTF-8') ?: '';
+                    $units[] = Rt::toInt32($c) & 0xFFFF;
                 }
-                return $s;
+                return U16::fromUnits($units);
             }),
         ]);
         $g->v['Boolean'] = self::fn('Boolean', static fn(array $a) => Rt::truthy(Rt::arg($a, 0)));
 
         $g->v['Array'] = self::fn('Array', static fn(array $a) => self::newArray($a), [
             '%new' => static fn(array $a) => self::newArray($a),
-            'isArray' => self::fn('isArray', static fn(array $a) => Rt::arg($a, 0) instanceof JsArray),
+            'isArray' => self::fn('isArray', static fn(array $a) => ($v = Rt::arg($a, 0)) instanceof JsArray || ($v instanceof JsObject && $v->c !== null && $v->c->typed < 0 && JsProxy::target($v) instanceof JsArray)),
             'of' => self::fn('of', static fn(array $a) => new JsArray($a)),
             'from' => self::fn('from', static function (array $a) {
                 $src = Rt::arg($a, 0);
@@ -277,6 +279,26 @@ final class Builtins
                 return $o;
             }),
             'freeze' => self::fn('freeze', static fn(array $a) => Rt::arg($a, 0)),
+            'create' => self::fn('create', static function (array $a) {
+                $o = new JsObject();
+                Rt::setProto($o, Rt::arg($a, 0));
+                $props = Rt::arg($a, 1);
+                if ($props instanceof JsObject) {
+                    $define = Rt::get(Rt::$global->v['Object'], 'defineProperty');
+                    foreach (Rt::keys($props) as $k) {
+                        Rt::call($define, Undef::U, [$o, $k, Rt::get($props, $k)]);
+                    }
+                }
+                return $o;
+            }),
+            'getPrototypeOf' => self::fn('getPrototypeOf', static fn(array $a) => Rt::protoOf(Rt::arg($a, 0))),
+            'setPrototypeOf' => self::fn('setPrototypeOf', static function (array $a) {
+                $o = Rt::arg($a, 0);
+                if ($o instanceof JsObject) {
+                    Rt::setProto($o, Rt::arg($a, 1));
+                }
+                return $o;
+            }),
             'hasOwn' => self::fn('hasOwn', static function (array $a) {
                 $o = Rt::arg($a, 0);
                 $k = Rt::toKey(Rt::arg($a, 1));
@@ -321,6 +343,7 @@ final class Builtins
             'asin' => $f1('asin', asin(...)), 'acos' => $f1('acos', acos(...)), 'atan' => $f1('atan', atan(...)),
             'abs' => self::fn('abs', static fn(array $a) => abs(Rt::toNum(Rt::arg($a, 0)))),
             'sign' => self::fn('sign', static fn(array $a) => is_nan($x = $num($a)) ? NAN : ($x <=> 0.0)),
+            'imul' => self::fn('imul', static fn(array $a) => Rt::toInt32(Rt::toInt32(Rt::arg($a, 0)) * Rt::toInt32(Rt::arg($a, 1)))),
             'atan2' => self::fn('atan2', static fn(array $a) => atan2($num($a), $num($a, 1))),
             'pow' => self::fn('pow', static fn(array $a) => Rt::pow(Rt::toNum(Rt::arg($a, 0)), Rt::toNum(Rt::arg($a, 1)))),
             'random' => self::fn('random', static fn(array $a) => mt_rand() / (mt_getrandmax() + 1)),
@@ -620,13 +643,13 @@ final class Builtins
     /** バイト位置を文字位置へ。 */
     private static function charPos(string $s, int $byte): int
     {
-        return mb_strlen(substr($s, 0, $byte), 'UTF-8');
+        return U16::fromByte($s, $byte);
     }
 
     /** 文字位置をバイト位置へ。 */
     private static function bytePos(string $s, int $char): int
     {
-        return strlen(mb_substr($s, 0, $char, 'UTF-8'));
+        return U16::toByte($s, $char);
     }
 
     /** preg の結果(オフセットつき)を JS の match 配列にする。 */
@@ -660,7 +683,7 @@ final class Builtins
         $start = 0;
         if ($sticky) {
             $last = (int)Rt::toNum($re->p['lastIndex'] ?? 0);
-            if ($last > mb_strlen($s, 'UTF-8')) {
+            if ($last > U16::len($s)) {
                 $re->p['lastIndex'] = 0;
                 return null;
             }
@@ -889,6 +912,9 @@ final class Json
         if ($fn !== null) {
             $v = Rt::call($fn, $holder, [$key, $v]);
         }
+        if ($v instanceof JsObject && $v->c !== null && $v->c->typed < 0) {
+            $v = JsProxy::snapshot($v); // 罠を通して読んだ値で書き出す
+        }
         if (is_string($v)) {
             return self::quote($v);
         }
@@ -921,6 +947,12 @@ final class Json
         }
         if ($v instanceof JsObject) {
             $parts = [];
+            if ($v->c !== null && $v->c->typed !== 0) {
+                // 型付き配列は {"0":1,"1":2} の形になる
+                foreach ($v->in as $i => $x) {
+                    $parts[] = $next . '"' . $i . '"' . ($indent === '' ? ':' : ': ') . self::stringify($x, $indent, $next, $depth + 1, null, $fn, $v, (string)$i);
+                }
+            }
             foreach ($v->p as $k => $x) {
                 if ((is_string($k) && $k !== '' && $k[0] === "\0") || ($v->hid && isset($v->hid[$k])) || ($allow !== null && !isset($allow[(string)$k]))) {
                     continue;
@@ -975,6 +1007,125 @@ final class Json
     }
 }
 
+// ============================================================================ UTF-16 の位置と長さ
+
+/**
+ * JS の文字列の位置と長さは UTF-16 の単位で数える。PHP の文字列は UTF-8 のままにし、
+ * 補助面の文字(絵文字など、UTF-8 で 4 バイト)を含む文字列のときだけ UTF-16 に直して数える。
+ * 含まない文字列(ほとんどすべて)は、これまでどおり文字単位の mb_* で済む(1 文字 = 1 単位)。
+ * 対の片方だけを切り出した場合(孤立したサロゲート)は UTF-8 で表せないので '?' になる。
+ */
+final class U16
+{
+    /** 補助面の文字を含むか(4 バイトの UTF-8 の先頭バイトがあるか)。 */
+    public static function astral(string $s): bool
+    {
+        return strpbrk($s, "\xF0\xF1\xF2\xF3\xF4") !== false;
+    }
+
+    private static function enc(string $s): string
+    {
+        return mb_convert_encoding($s, 'UTF-16LE', 'UTF-8');
+    }
+
+    private static function dec(string $u): string
+    {
+        return mb_convert_encoding($u, 'UTF-8', 'UTF-16LE');
+    }
+
+    public static function len(string $s): int
+    {
+        return self::astral($s) ? strlen(self::enc($s)) >> 1 : mb_strlen($s, 'UTF-8');
+    }
+
+    public static function sub(string $s, int $from, ?int $n = null): string
+    {
+        if (!self::astral($s)) {
+            return mb_substr($s, $from, $n, 'UTF-8');
+        }
+        if ($n !== null && $n <= 0) {
+            return '';
+        }
+        return self::dec(substr(self::enc($s), $from * 2, $n === null ? null : $n * 2));
+    }
+
+    public static function pos(string $s, string $needle, int $from): int|false
+    {
+        if (!self::astral($s)) {
+            return mb_strpos($s, $needle, $from, 'UTF-8');
+        }
+        $u = self::enc($s);
+        $nu = self::enc($needle);
+        for ($p = $from * 2; ($i = strpos($u, $nu, $p)) !== false; $p = $i + 1) {
+            if (($i & 1) === 0) {
+                return $i >> 1;
+            }
+        }
+        return false;
+    }
+
+    public static function rpos(string $s, string $needle): int|false
+    {
+        if (!self::astral($s)) {
+            return mb_strrpos($s, $needle, 0, 'UTF-8');
+        }
+        $u = self::enc($s);
+        $nu = self::enc($needle);
+        $last = false;
+        for ($p = 0; ($i = strpos($u, $nu, $p)) !== false; $p = $i + 1) {
+            if (($i & 1) === 0) {
+                $last = $i >> 1;
+            }
+        }
+        return $last;
+    }
+
+    /** 位置 $i の UTF-16 の単位(charCodeAt)。範囲外は null。 */
+    public static function unit(string $s, int $i): ?int
+    {
+        if ($i < 0) {
+            return null;
+        }
+        if (!self::astral($s)) {
+            $ch = mb_substr($s, $i, 1, 'UTF-8');
+            return $ch === '' ? null : mb_ord($ch, 'UTF-8');
+        }
+        $u = self::enc($s);
+        return $i * 2 + 1 < strlen($u) ? unpack('v', $u, $i * 2)[1] : null;
+    }
+
+    /** 位置 $i から始まる文字のコードポイント(codePointAt)。範囲外は null。 */
+    public static function codePoint(string $s, int $i): ?int
+    {
+        $c = self::unit($s, $i);
+        if ($c !== null && $c >= 0xD800 && $c <= 0xDBFF) {
+            $d = self::unit($s, $i + 1);
+            if ($d !== null && $d >= 0xDC00 && $d <= 0xDFFF) {
+                return 0x10000 + (($c - 0xD800) << 10) + ($d - 0xDC00);
+            }
+        }
+        return $c;
+    }
+
+    /** UTF-16 の単位の並びから文字列を作る(String.fromCharCode)。サロゲートの対は 1 文字になる。 */
+    public static function fromUnits(array $units): string
+    {
+        return $units ? self::dec(pack('v*', ...$units)) : '';
+    }
+
+    /** バイト位置 → UTF-16 の位置。 */
+    public static function fromByte(string $s, int $byte): int
+    {
+        return self::len(substr($s, 0, $byte));
+    }
+
+    /** UTF-16 の位置 → バイト位置。 */
+    public static function toByte(string $s, int $i): int
+    {
+        return strlen(self::sub($s, 0, $i));
+    }
+}
+
 // ============================================================================ 文字列のメソッド
 
 final class StringMethods
@@ -1016,52 +1167,57 @@ final class StringMethods
     {
         $a0 = Rt::arg($a, 0);
         $a1 = Rt::arg($a, 1);
+        // 補助面の文字がなければ、文字単位の mb_* がそのまま UTF-16 の単位と一致する(速い道)
+        $bmp = strpbrk($s, "\xF0\xF1\xF2\xF3\xF4") === false;
         switch ($name) {
             case 'toString': case 'valueOf': case 'normalize':
                 return $s;
             case 'charAt':
                 $i = (int)Rt::toNum($a0);
-                return $i < 0 ? '' : mb_substr($s, $i, 1, 'UTF-8');
+                return $i < 0 ? '' : ($bmp ? mb_substr($s, $i, 1, 'UTF-8') : U16::sub($s, $i, 1));
             case 'at':
-                $len = mb_strlen($s, 'UTF-8');
+                $len = $bmp ? mb_strlen($s, 'UTF-8') : U16::len($s);
                 $i = (int)Rt::toNum($a0);
                 $i = $i < 0 ? $len + $i : $i;
-                return $i < 0 || $i >= $len ? Undef::U : mb_substr($s, $i, 1, 'UTF-8');
+                return $i < 0 || $i >= $len ? Undef::U : U16::sub($s, $i, 1);
             case 'charCodeAt': case 'codePointAt':
                 $i = $a0 === Undef::U ? 0 : (int)Rt::toNum($a0);
-                $ch = $i < 0 ? '' : mb_substr($s, $i, 1, 'UTF-8');
-                return $ch === '' ? ($name === 'charCodeAt' ? NAN : Undef::U) : mb_ord($ch, 'UTF-8');
+                $c = $name === 'charCodeAt' ? U16::unit($s, $i) : U16::codePoint($s, $i);
+                return $c ?? ($name === 'charCodeAt' ? NAN : Undef::U);
             case 'indexOf':
-                $len = mb_strlen($s, 'UTF-8');
-                $r = mb_strpos($s, Rt::toStr($a0), self::clamp($a1, $len, 0), 'UTF-8');
+                if ($bmp) {
+                    $r = $a1 === Undef::U ? mb_strpos($s, Rt::toStr($a0), 0, 'UTF-8') : mb_strpos($s, Rt::toStr($a0), self::clamp($a1, mb_strlen($s, 'UTF-8'), 0), 'UTF-8');
+                    return $r === false ? -1 : $r;
+                }
+                $r = U16::pos($s, Rt::toStr($a0), self::clamp($a1, U16::len($s), 0));
                 return $r === false ? -1 : $r;
             case 'lastIndexOf':
-                $r = mb_strrpos($s, Rt::toStr($a0), 0, 'UTF-8');
+                $r = U16::rpos($s, Rt::toStr($a0));
                 return $r === false ? -1 : $r;
             case 'includes':
-                return str_contains($a1 === Undef::U ? $s : mb_substr($s, self::clamp($a1, PHP_INT_MAX, 0), null, 'UTF-8'), Rt::toStr($a0));
+                return str_contains($a1 === Undef::U ? $s : U16::sub($s, self::clamp($a1, PHP_INT_MAX, 0)), Rt::toStr($a0));
             case 'startsWith':
-                return str_starts_with($a1 === Undef::U ? $s : mb_substr($s, self::clamp($a1, PHP_INT_MAX, 0), null, 'UTF-8'), Rt::toStr($a0));
+                return str_starts_with($a1 === Undef::U ? $s : U16::sub($s, self::clamp($a1, PHP_INT_MAX, 0)), Rt::toStr($a0));
             case 'endsWith':
-                return str_ends_with($a1 === Undef::U ? $s : mb_substr($s, 0, self::clamp($a1, PHP_INT_MAX, 0), 'UTF-8'), Rt::toStr($a0));
+                return str_ends_with($a1 === Undef::U ? $s : U16::sub($s, 0, self::clamp($a1, PHP_INT_MAX, 0)), Rt::toStr($a0));
             case 'slice':
-                $len = mb_strlen($s, 'UTF-8');
+                $len = $bmp ? mb_strlen($s, 'UTF-8') : U16::len($s);
                 $from = self::rel($a0, $len, 0);
                 $to = self::rel($a1, $len, $len);
-                return $to > $from ? mb_substr($s, $from, $to - $from, 'UTF-8') : '';
+                return $to > $from ? ($bmp ? mb_substr($s, $from, $to - $from, 'UTF-8') : U16::sub($s, $from, $to - $from)) : '';
             case 'substring':
-                $len = mb_strlen($s, 'UTF-8');
+                $len = $bmp ? mb_strlen($s, 'UTF-8') : U16::len($s);
                 $from = self::clamp($a0, $len, 0);
                 $to = self::clamp($a1, $len, $len);
                 if ($from > $to) {
                     [$from, $to] = [$to, $from];
                 }
-                return mb_substr($s, $from, $to - $from, 'UTF-8');
+                return U16::sub($s, $from, $to - $from);
             case 'substr':
-                $len = mb_strlen($s, 'UTF-8');
+                $len = U16::len($s);
                 $from = self::rel($a0, $len, 0);
                 $n = $a1 === Undef::U ? $len - $from : max(0, (int)Rt::toNum($a1));
-                return mb_substr($s, $from, $n, 'UTF-8');
+                return U16::sub($s, $from, $n);
             case 'toUpperCase':
                 return mb_strtoupper($s, 'UTF-8');
             case 'toLowerCase':
@@ -1075,7 +1231,7 @@ final class StringMethods
             case 'padStart': case 'padEnd':
                 $target = (int)Rt::toNum($a0);
                 $pad = $a1 === Undef::U ? ' ' : Rt::toStr($a1);
-                $len = mb_strlen($s, 'UTF-8');
+                $len = U16::len($s);
                 if ($target <= $len || $pad === '') {
                     return $s;
                 }
@@ -1083,7 +1239,7 @@ final class StringMethods
                     throw new LimitError('string too long');
                 }
                 $need = $target - $len;
-                $fill = mb_substr(str_repeat($pad, intdiv($need, mb_strlen($pad, 'UTF-8')) + 1), 0, $need, 'UTF-8');
+                $fill = U16::sub(str_repeat($pad, intdiv($need, U16::len($pad)) + 1), 0, $need);
                 return $name === 'padStart' ? $fill . $s : $s . $fill;
             case 'repeat':
                 $n = Rt::toNum($a0);
@@ -1113,7 +1269,7 @@ final class StringMethods
             case 'search':
                 $re = Builtins::regexState($a0) !== null ? $a0 : Builtins::regex(Rt::toStr($a0), '');
                 $r = preg_match($re->in['pcre'], $s, $m, PREG_OFFSET_CAPTURE);
-                return $r ? mb_strlen(substr($s, 0, $m[0][1]), 'UTF-8') : -1;
+                return $r ? U16::fromByte($s, $m[0][1]) : -1;
             case 'localeCompare':
                 if (class_exists(\Collator::class)) {
                     $r = (new \Collator(is_string($a1) ? $a1 : 'en'))->compare($s, Rt::toStr($a0));
